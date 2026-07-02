@@ -16,7 +16,7 @@ FlowBoard is a task management tool where teams can organize work visually using
 - **Real-time collaboration** -- see changes from teammates instantly
 - **Sprint management** -- create sprints, track burndown
 - **Analytics dashboard** -- completed tasks per day, team workload distribution, velocity tracking
-- **Authentication** with GitHub and Google OAuth
+- **Authentication** with email and password
 - **Board-level access control** -- only members can view and modify board data
 
 ## Tech Stack
@@ -40,7 +40,6 @@ FlowBoard is a task management tool where teams can organize work visually using
 
 - Node.js 18+
 - MongoDB Atlas cluster
-- GitHub and/or Google OAuth app credentials
 
 ### Setup
 
@@ -58,7 +57,7 @@ npm install
 cp .env.example .env.local
 ```
 
-Required variables: `MONGODB_URI`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, and at least one OAuth provider (`GITHUB_*` or `GOOGLE_*`).
+Required variables: `MONGODB_URI`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`.
 
 Optional: `PORT` (default `3000`), `GRAPHQL_RATE_LIMIT` (default `120` requests/min), `GRAPHQL_MAX_DEPTH` (default `10`), `SESSION_MAX_AGE_SECONDS` (default `604800` = 7 days).
 
@@ -96,7 +95,8 @@ server.ts                    # Custom HTTP server (Next.js + Socket.io)
 src/
   app/                       # Next.js App Router pages and API routes
     api/graphql/route.ts     # GraphQL endpoint
-    api/auth/[...nextauth]/  # OAuth handlers
+    api/auth/[...nextauth]/  # NextAuth handlers
+    api/auth/register/       # Email/password registration
   components/                # React components
     Board.tsx                # Main board with drag-and-drop context
     KanbanColumn.tsx         # Single column

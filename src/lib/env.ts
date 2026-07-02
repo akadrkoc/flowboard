@@ -12,18 +12,6 @@ export function validateEnv(): void {
     );
   }
 
-  const hasGithub =
-    process.env.GITHUB_CLIENT_ID?.trim() &&
-    process.env.GITHUB_CLIENT_SECRET?.trim();
-  const hasGoogle =
-    process.env.GOOGLE_CLIENT_ID?.trim() &&
-    process.env.GOOGLE_CLIENT_SECRET?.trim();
-  if (!hasGithub && !hasGoogle) {
-    throw new Error(
-      "At least one OAuth provider must be configured (GitHub or Google)"
-    );
-  }
-
   if (process.env.PORT) {
     const port = parseInt(process.env.PORT, 10);
     if (Number.isNaN(port) || port < 1 || port > 65535) {
