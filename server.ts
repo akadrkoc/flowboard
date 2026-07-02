@@ -13,7 +13,21 @@ import { setRealtimeServer } from "./src/lib/realtime";
 
 // ts-node does not load .env.local automatically; Next.js does this on app.prepare().
 loadEnvConfig(process.cwd());
-validateEnv();
+
+function failStartup(message: string, err?: unknown): never {
+  console.error(`[startup] ${message}`);
+  if (err) console.error(err);
+  process.exit(1);
+}
+
+try {
+  validateEnv();
+} catch (err) {
+  failStartup(
+    "Environment validation failed. Check Render env vars: MONGODB_URI, NEXTAUTH_URL, NEXTAUTH_SECRET.",
+    err
+  );
+}
 
 const dev = process.env.NODE_ENV !== "production";
 const app = next({ dev });
@@ -37,13 +51,33 @@ async function isBoardMember(
   return isOwner || isMember;
 }
 
+async function connectDBWithRetry(
+  attempts = 5,
+  delayMs = 3000
+): Promise<void> {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      await connectDB();
+      console.log("> MongoDB connected");
+      return;
+    } catch (err) {
+      if (attempt === attempts) throw err;
+      console.warn(
+        `[startup] MongoDB connection attempt ${attempt}/${attempts} failed, retrying in ${delayMs}ms...`
+      );
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+}
+
 app.prepare().then(async () => {
   try {
-    await connectDB();
-    console.log("> MongoDB connected");
+    await connectDBWithRetry();
   } catch (err) {
-    console.error("Failed to connect to MongoDB:", err);
-    process.exit(1);
+    failStartup(
+      "Failed to connect to MongoDB. Verify MONGODB_URI and allow 0.0.0.0/0 in Atlas Network Access.",
+      err
+    );
   }
 
   const httpServer = createServer((req, res) => {
@@ -191,4 +225,6 @@ app.prepare().then(async () => {
   httpServer.listen(PORT, () => {
     console.log(`> Server ready on http://localhost:${PORT}`);
   });
+}).catch((err) => {
+  failStartup("Next.js failed to start", err);
 });
