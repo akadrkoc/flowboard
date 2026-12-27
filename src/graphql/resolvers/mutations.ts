@@ -80,6 +80,12 @@ export const mutationResolvers = {
     ctx: GraphQLContext
   ) => {
     const userId = requireAuth(ctx);
+    // CardInput is shared with updateCard, so the schema cannot require a title.
+    if (input.title === undefined) {
+      throw new GraphQLError("Title is required", {
+        extensions: { code: "BAD_USER_INPUT" },
+      });
+    }
     await connectDB();
 
     const column = await Column.findById(columnId);

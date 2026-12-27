@@ -1,5 +1,6 @@
 import { GraphQLError } from "graphql";
 import { connectDB } from "@/lib/mongodb";
+import { validateEmail as getEmailError } from "@/lib/password";
 import { Board } from "@/models/Board";
 import type { GraphQLContext } from "@/app/api/graphql/route";
 
@@ -255,8 +256,7 @@ export function validateName(name: string, fieldName: string = "Name"): void {
 }
 
 export function validateEmail(email: string): void {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!email || !emailRegex.test(email)) {
+  if (getEmailError(email)) {
     throw new GraphQLError("Invalid email address", {
       extensions: { code: "BAD_USER_INPUT" },
     });

@@ -57,7 +57,7 @@ npm install
 cp .env.example .env.local
 ```
 
-Required variables: `MONGODB_URI`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`.
+Required variables: `MONGODB_URI`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`. In production `TRUSTED_PROXY_HOPS` is also required, and `NEXTAUTH_SECRET` must be a random value of at least 32 characters (`openssl rand -base64 32`).
 
 Optional: `PORT` (default `3000`), `GRAPHQL_RATE_LIMIT` (default `120` requests/min), `GRAPHQL_MAX_DEPTH` (default `10`), `SESSION_MAX_AGE_SECONDS` (default `604800` = 7 days).
 
@@ -78,6 +78,24 @@ npm run start      # Production server (Next.js + Socket.io)
 npm run lint       # Run ESLint
 npm test           # Run security and validation unit tests
 ```
+
+## Client IP and `TRUSTED_PROXY_HOPS`
+
+Rate limits for anonymous requests, login, registration and WebSocket connections are counted per client IP. Behind a reverse proxy the socket address belongs to the proxy, so the server has to know how many proxies to trust:
+
+- `0` (default outside production): ignore `X-Forwarded-For` and use the socket address.
+- `N`: use the Nth `X-Forwarded-For` value from the right. Values further left can be forged by the client.
+
+If the value is too low, all users share a proxy's IP and can be blocked together. If it is too high, clients can forge their IP. The server refuses to start in production when the variable is missing.
+
+To measure the right value on your host:
+
+1. Deploy with `TRUSTED_PROXY_HOPS=1` and `LOG_PROXY_HOPS=1`.
+2. From your own machine, run `curl -s -o /dev/null https://YOUR-APP/login` a few times.
+3. Read the log: `[proxy-hops] X-Forwarded-For values: K`. Only the count is logged, never an address.
+4. Set `TRUSTED_PROXY_HOPS=K`, remove `LOG_PROXY_HOPS` and deploy again.
+
+Measure again if you add or remove a CDN or proxy. `npm run dev:next` bypasses `server.ts`, so all clients share one IP there; do not use it for a public deployment.
 
 ## Roles
 
@@ -118,6 +136,8 @@ src/
 ## Security
 
 All GraphQL queries and mutations require authentication. Board data is scoped to members only — users can only access boards they own or have been invited to. Input validation is enforced on all user-submitted data (including due dates and card move indices). Socket.io connections are authenticated via JWT and board membership is verified before joining rooms. Real-time updates are broadcast server-side only after successful GraphQL mutations (`npm run dev` or `npm start`).
+
+Login allows 50 attempts per IP and 10 failures per IP and email every 15 minutes; registration allows 10 per IP every hour. Request bodies are limited to 1 MB, and one GraphQL request can contain at most 5 mutations or 10 queries and 1,000 tokens.
 
 Response headers include Content-Security-Policy, HSTS, and related hardening headers. JWT sessions expire after `SESSION_MAX_AGE_SECONDS` (default 7 days) and are re-validated against the database on each request.
 
