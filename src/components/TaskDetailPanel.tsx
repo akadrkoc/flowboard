@@ -69,7 +69,7 @@ export default function TaskDetailPanel({
   const [dueDate, setDueDate] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [assigneeId, setAssigneeId] = useState("");
-  const [feedLoading, setFeedLoading] = useState(false);
+  const [feedLoadedFor, setFeedLoadedFor] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
     "idle"
   );
@@ -81,8 +81,12 @@ export default function TaskDetailPanel({
     }
   }, [columns.length, card, boardId, router]);
 
-  useEffect(() => {
-    if (!card) return;
+  // Fill the form while rendering when a different task is shown. Updates to the
+  // same task must not overwrite what the user is typing.
+  const cardId = card?.id ?? null;
+  const [syncedCardId, setSyncedCardId] = useState<string | null>(null);
+  if (cardId !== syncedCardId) setSyncedCardId(cardId);
+  if (card && cardId !== syncedCardId) {
     setTitle(card.title);
     setDescription(card.description || "");
     setLabels(card.labels);
@@ -99,21 +103,25 @@ export default function TaskDetailPanel({
           : ""
     );
     setSaveState("idle");
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- card?.id is the task identity
-  }, [taskId, card?.id]);
+  }
 
   useEffect(() => {
     if (members.length === 0) loadMembers();
   }, [members.length, loadMembers]);
 
+  const canLoadFeed = !!taskId && !taskId.startsWith("temp-");
+  const feedLoading = canLoadFeed && feedLoadedFor !== taskId;
+
   useEffect(() => {
-    if (taskId && !taskId.startsWith("temp-")) {
-      setFeedLoading(true);
-      Promise.all([loadActivityFeed(taskId), loadSubtasks(taskId)]).finally(
-        () => setFeedLoading(false)
-      );
-    }
-  }, [taskId, loadActivityFeed, loadSubtasks]);
+    if (!canLoadFeed) return;
+    let ignore = false;
+    Promise.all([loadActivityFeed(taskId), loadSubtasks(taskId)]).finally(() => {
+      if (!ignore) setFeedLoadedFor(taskId);
+    });
+    return () => {
+      ignore = true;
+    };
+  }, [canLoadFeed, taskId, loadActivityFeed, loadSubtasks]);
 
   const availableLabels = useAvailableLabels(columns, labels);
   const assigneeOptions = useAssigneeOptions(members, session);

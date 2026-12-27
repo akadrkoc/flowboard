@@ -33,9 +33,12 @@ export default function KanbanColumnHeader({
     if (editing) inputRef.current?.focus();
   }, [editing]);
 
-  useEffect(() => {
+  // Follow renames made elsewhere (adjusting state while rendering).
+  const [syncedTitle, setSyncedTitle] = useState(column.title);
+  if (column.title !== syncedTitle) {
+    setSyncedTitle(column.title);
     setEditName(column.title);
-  }, [column.title]);
+  }
 
   useEffect(() => {
     if (!menuOpen) return;

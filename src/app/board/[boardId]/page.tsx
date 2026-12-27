@@ -3,10 +3,12 @@ import BoardWorkspace from "@/components/BoardWorkspace";
 import LoadingSpinner from "@/components/ui/LoadingSpinner";
 
 interface BoardPageProps {
-  params: { boardId: string };
+  params: Promise<{ boardId: string }>;
 }
 
-export default function BoardPage({ params }: BoardPageProps) {
+export default async function BoardPage({ params }: BoardPageProps) {
+  const { boardId } = await params;
+
   return (
     <Suspense
       fallback={
@@ -15,7 +17,7 @@ export default function BoardPage({ params }: BoardPageProps) {
         </div>
       }
     >
-      <BoardWorkspace boardId={params.boardId} />
+      <BoardWorkspace boardId={boardId} />
     </Suspense>
   );
 }

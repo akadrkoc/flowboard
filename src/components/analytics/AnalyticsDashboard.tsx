@@ -57,7 +57,8 @@ export default function AnalyticsDashboard() {
       };
     }
     const end = endOfDay(new Date());
-    const start = startOfDay(new Date(Date.now() - 13 * 86_400_000));
+    const start = startOfDay(end);
+    start.setDate(start.getDate() - 13);
     return {
       start,
       end,

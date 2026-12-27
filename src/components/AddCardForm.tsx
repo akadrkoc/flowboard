@@ -43,16 +43,14 @@ export default function AddCardForm({ columnId }: AddCardFormProps) {
     if (isOpen && members.length === 0) loadMembers();
   }, [isOpen, members.length, loadMembers]);
 
+  // The keyboard shortcut asks for this form through the store: open it while
+  // rendering, then mark the request as handled.
+  const isRequested = addCardRequest?.columnId === columnId;
+  if (isRequested && !isOpen) setIsOpen(true);
+
   useEffect(() => {
-    if (
-      addCardRequest &&
-      addCardRequest.columnId === columnId &&
-      !isOpen
-    ) {
-      setIsOpen(true);
-      clearAddCardRequest();
-    }
-  }, [addCardRequest, columnId, isOpen, clearAddCardRequest]);
+    if (isRequested) clearAddCardRequest();
+  }, [isRequested, clearAddCardRequest]);
 
   const defaultSelfOption = useMemo(
     () => assigneeOptions.find((o) => !o.unassigned) ?? null,

@@ -2,7 +2,7 @@
 
 Collaborative Kanban board for managing tasks across teams. Built with Next.js, GraphQL, and real-time synchronization.
 
-![Next.js](https://img.shields.io/badge/Next.js-14-black)
+![Next.js](https://img.shields.io/badge/Next.js-16-black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)
 ![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-green)
 
@@ -23,7 +23,7 @@ FlowBoard is a task management tool where teams can organize work visually using
 
 | Layer | Technology |
 |-------|-----------|
-| Framework | Next.js 14 (App Router) |
+| Framework | Next.js 16 (App Router) |
 | Language | TypeScript |
 | Styling | Tailwind CSS, shadcn/ui |
 | API | Apollo Server (GraphQL) |
@@ -38,7 +38,7 @@ FlowBoard is a task management tool where teams can organize work visually using
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 24 (LTS; pinned in `.nvmrc` and `package.json`)
 - MongoDB Atlas cluster
 
 ### Setup
