@@ -2,11 +2,10 @@ import { ApolloServer } from "@apollo/server";
 import { startServerAndCreateNextHandler } from "@as-integrations/next";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
-import { typeDefs } from "@/graphql/typeDefs";
-import { resolvers } from "@/graphql/resolvers";
-import { getGraphQLValidationRules } from "@/graphql/validationRules";
+import { createApolloOptions } from "@/graphql/apolloOptions";
 import { authOptions } from "@/lib/auth";
-import { rateLimit, sweepExpired } from "@/lib/rateLimit";
+import { CLIENT_IP_HEADER, readClientIp } from "@/lib/clientIp";
+import { rateLimit, retryAfterSeconds, sweepExpired } from "@/lib/rateLimit";
 import { validateEnv } from "@/lib/env";
 
 validateEnv();
@@ -15,12 +14,7 @@ export interface GraphQLContext {
   userId: string | null;
 }
 
-const server = new ApolloServer<GraphQLContext>({
-  typeDefs,
-  resolvers,
-  includeStacktraceInErrorResponses: process.env.NODE_ENV !== "production",
-  validationRules: getGraphQLValidationRules(),
-});
+const server = new ApolloServer<GraphQLContext>(createApolloOptions());
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const apolloHandler = startServerAndCreateNextHandler<NextRequest>(server as any, {
@@ -39,9 +33,7 @@ const GRAPHQL_WINDOW_MS = 60_000;
 
 function clientKey(req: NextRequest, userId: string | null): string {
   if (userId) return `u:${userId}`;
-  const fwd = req.headers.get("x-forwarded-for");
-  const ip = fwd ? fwd.split(",")[0].trim() : req.headers.get("x-real-ip") || "anon";
-  return `ip:${ip}`;
+  return `ip:${readClientIp(req.headers.get(CLIENT_IP_HEADER))}`;
 }
 
 async function handler(req: NextRequest) {
@@ -63,7 +55,6 @@ async function handler(req: NextRequest) {
   });
 
   if (!result.ok) {
-    const retryAfterSec = Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000));
     return NextResponse.json(
       {
         errors: [
@@ -76,7 +67,7 @@ async function handler(req: NextRequest) {
       {
         status: 429,
         headers: {
-          "Retry-After": String(retryAfterSec),
+          "Retry-After": String(retryAfterSeconds(result)),
           "X-RateLimit-Limit": String(GRAPHQL_LIMIT),
           "X-RateLimit-Remaining": "0",
           "X-RateLimit-Reset": String(Math.ceil(result.resetAt / 1000)),

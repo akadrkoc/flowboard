@@ -1,3 +1,4 @@
+import "./src/lib/productionDefault"; // must stay first
 import { loadEnvConfig } from "@next/env";
 import { createServer } from "http";
 import { parse } from "url";
@@ -10,6 +11,8 @@ import { connectDB } from "./src/lib/mongodb";
 import { Board } from "./src/models/Board";
 import { rateLimit, sweepExpired } from "./src/lib/rateLimit";
 import { setRealtimeServer } from "./src/lib/realtime";
+import { resolveClientIp, setClientIpHeader } from "./src/lib/clientIp";
+import { getBodyRejection } from "./src/lib/requestGuard";
 
 // ts-node does not load .env.local automatically; Next.js does this on app.prepare().
 loadEnvConfig(process.cwd());
@@ -24,7 +27,7 @@ try {
   validateEnv();
 } catch (err) {
   failStartup(
-    "Environment validation failed. Check Render env vars: MONGODB_URI, NEXTAUTH_URL, NEXTAUTH_SECRET.",
+    "Environment validation failed. Check Render env vars: MONGODB_URI, NEXTAUTH_URL, NEXTAUTH_SECRET, TRUSTED_PROXY_HOPS.",
     err
   );
 }
@@ -82,6 +85,28 @@ app.prepare().then(async () => {
 
   const httpServer = createServer((req, res) => {
     const parsedUrl = parse(req.url!, true);
+
+    // Temporary aid for finding TRUSTED_PROXY_HOPS (see README). Logs only the
+    // number of X-Forwarded-For values, never the addresses.
+    if (process.env.LOG_PROXY_HOPS === "1" && parsedUrl.pathname === "/login") {
+      const forwardedFor = req.headers["x-forwarded-for"];
+      const count = forwardedFor ? String(forwardedFor).split(",").length : 0;
+      console.log(`[proxy-hops] X-Forwarded-For values: ${count}`);
+    }
+
+    // Applied to every path, not just /api: no page accepts a body, and matching
+    // on the path could be sidestepped with an encoded URL such as /%61pi.
+    const rejection = getBodyRejection(req.headers);
+    if (rejection) {
+      res.writeHead(rejection.status, {
+        "Content-Type": "application/json",
+        Connection: "close", // do not wait for the rest of the body
+      });
+      res.end(JSON.stringify({ error: rejection.message }));
+      return;
+    }
+
+    setClientIpHeader(req);
     handle(req, res, parsedUrl);
   });
 
@@ -98,11 +123,10 @@ app.prepare().then(async () => {
   // Connection-level rate limit: bir IP dakikada en fazla N connect denemesi yapabilir.
   io.use((socket, next) => {
     sweepExpired();
-    const fwd = socket.handshake.headers["x-forwarded-for"];
-    const ip =
-      (Array.isArray(fwd) ? fwd[0] : fwd?.split(",")[0])?.trim() ||
-      socket.handshake.address ||
-      "anon";
+    const ip = resolveClientIp(
+      socket.handshake.headers["x-forwarded-for"],
+      socket.handshake.address
+    );
     const r = rateLimit(`ws-conn:${ip}`, { limit: 30, windowMs: 60_000 });
     if (!r.ok) {
       return next(new Error("Too many connection attempts"));

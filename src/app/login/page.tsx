@@ -26,7 +26,11 @@ export default function LoginPage() {
       });
 
       if (result?.error) {
-        setError("Invalid email or password");
+        setError(
+          result.error === "RATE_LIMITED"
+            ? "Too many attempts. Please try again in 15 minutes."
+            : "Invalid email or password"
+        );
         return;
       }
 

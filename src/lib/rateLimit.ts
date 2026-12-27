@@ -8,6 +8,9 @@ type Bucket = { count: number; resetAt: number };
 
 const buckets = new Map<string, Bucket>();
 
+// Sahte anahtarlarla bellegin dolmasini onler.
+export const MAX_BUCKETS = 10_000;
+
 export interface RateLimitResult {
   ok: boolean;
   remaining: number;
@@ -28,6 +31,8 @@ export function rateLimit(
 
   if (!existing || existing.resetAt <= now) {
     const resetAt = now + windowMs;
+    buckets.delete(key);
+    if (buckets.size >= MAX_BUCKETS) makeRoom(now);
     buckets.set(key, { count: 1, resetAt });
     return { ok: true, remaining: limit - 1, resetAt };
   }
@@ -44,12 +49,37 @@ export function rateLimit(
   };
 }
 
+export function resetRateLimit(key: string): void {
+  buckets.delete(key);
+}
+
+export function bucketCount(): number {
+  return buckets.size;
+}
+
+export function retryAfterSeconds(result: RateLimitResult): number {
+  return Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000));
+}
+
+function deleteExpired(now: number): void {
+  buckets.forEach((bucket, key) => {
+    if (bucket.resetAt <= now) buckets.delete(key);
+  });
+}
+
+/** Once suresi dolanlari, yetmezse en eski eklenen bucket'i siler. */
+function makeRoom(now: number): void {
+  deleteExpired(now);
+  if (buckets.size < MAX_BUCKETS) return;
+  // Map ekleme sirasini korur; ilk anahtar en eskisidir.
+  const oldest = buckets.keys().next().value;
+  if (oldest !== undefined) buckets.delete(oldest);
+}
+
 let lastSweep = Date.now();
 export function sweepExpired(): void {
   const now = Date.now();
   if (now - lastSweep < 60_000) return;
   lastSweep = now;
-  buckets.forEach((bucket, key) => {
-    if (bucket.resetAt <= now) buckets.delete(key);
-  });
+  deleteExpired(now);
 }

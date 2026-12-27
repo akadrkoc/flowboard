@@ -1,3 +1,17 @@
+# Çalışma kuralları
+
+- Değiştirmeden önce ilgili kodu oku. Rapordaki bulguları güncel kodda doğrula; satır numaraları kaymış olabilir.
+- Mevcut özellikleri, görsel kimliği ve genel mimariyi koru. Projeyi baştan yazma, gereğinden karmaşık çözüm kurma.
+- Yalnızca verilen prompt'un kapsamında kal. Kapsam dışında bir sorun bulursan düzeltme, listele.
+- Her düzeltme için önce başarısız olan bir test yaz, sonra düzelt.
+- Test silme veya atlama. TypeScript ve lint hatalarını susturma. Güvenlik kontrollerini kapatma.
+- Çalıştırmadığın testi geçti diye yazma. Bir şeyi doğrulayamadıysan nedenini söyle.
+- Koda sır yazma. Bir sır bulursan değerini gösterme; yerini ve nasıl yenileneceğini söyle.
+- Production veritabanını kullanma. Saldırı, yük ve eşzamanlılık testlerini yalnızca yerelde yap, canlı siteye karşı asla.
+- Benden onay almadan deploy etme, veri değiştiren geçiş çalıştırma, ücretli servis ekleme.
+- Kod, junior bir geliştiricinin anlayıp sürdürebileceği kadar açık olsun. Önemli değişikliklerin nedenini kısaca yaz.
+- Bitince şunu raporla: her madde için durum (düzeltildi ve doğrulandı / düzeltildi ama doğrulanmadı / uygulanamaz / çözülmedi), değişen dosyalar, çalıştırılan komutlar ve sonuçları, benim elle yapmam gerekenler.
+
 # FlowBoard
 
 Collaborative Kanban task management application.
@@ -93,6 +107,7 @@ GITHUB_CLIENT_ID=...
 GITHUB_CLIENT_SECRET=...
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
+TRUSTED_PROXY_HOPS=0       # production'da zorunlu, bkz. README
 PORT=3000                  # optional, default 3000
 GRAPHQL_RATE_LIMIT=120     # optional, requests/min per user/IP
 ```
