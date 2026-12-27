@@ -52,10 +52,15 @@ export default function CardDetailModal({
   const [dueDate, setDueDate] = useState(card.dueDate || "");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [commentText, setCommentText] = useState("");
-  const [assigneeId, setAssigneeId] = useState<string>("");
-  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [assigneeId, setAssigneeId] = useState<string>(
+    isUnassigned(card.assigneeInitials) ? "unassigned" : ""
+  );
+  const [commentsLoadedFor, setCommentsLoadedFor] = useState<string | null>(null);
 
-  useEffect(() => {
+  // Reset the form while rendering when another version of the card arrives.
+  const [syncedCard, setSyncedCard] = useState(card);
+  if (card !== syncedCard) {
+    setSyncedCard(card);
     setTitle(card.title);
     setDescription(card.description || "");
     setLabels(card.labels);
@@ -69,7 +74,7 @@ export default function CardDetailModal({
     } else {
       setAssigneeId("");
     }
-  }, [card]);
+  }
 
   useEffect(() => {
     if (open && members.length === 0) loadMembers();
@@ -78,12 +83,20 @@ export default function CardDetailModal({
   const availableLabels = useAvailableLabels(columns, labels);
   const assigneeOptions = useAssigneeOptions(members, session);
 
+  const canLoadComments = open && !!card.id && !card.id.startsWith("temp-");
+  const commentsLoading = canLoadComments && commentsLoadedFor !== card.id;
+
   useEffect(() => {
-    if (open && card.id && !card.id.startsWith("temp-")) {
-      setCommentsLoading(true);
-      loadComments(card.id).finally(() => setCommentsLoading(false));
-    }
-  }, [open, card.id, loadComments]);
+    if (!canLoadComments) return;
+    let ignore = false;
+    loadComments(card.id).finally(() => {
+      if (!ignore) setCommentsLoadedFor(card.id);
+    });
+    return () => {
+      ignore = true;
+      setCommentsLoadedFor(null);
+    };
+  }, [canLoadComments, card.id, loadComments]);
 
   const toggleLabel = (label: string) => {
     setLabels((prev) =>

@@ -18,7 +18,7 @@ Collaborative Kanban task management application.
 
 ## Tech Stack
 
-- **Framework:** Next.js 14 (App Router, TypeScript)
+- **Framework:** Next.js 16 (App Router, TypeScript), Node.js 24
 - **Styling:** Tailwind CSS + shadcn/ui
 - **Drag & Drop:** @dnd-kit/core + @dnd-kit/sortable
 - **State:** Zustand
@@ -83,7 +83,7 @@ src/
     boardStore.ts         # Zustand store (GraphQL query strings + API + Socket.io)
   types/
     board.ts              # Card, Column, Priority tipleri
-  middleware.ts           # NextAuth middleware (route korumasi)
+  proxy.ts                # NextAuth proxy (route korumasi, Next 16'da middleware yerine)
 ```
 
 ## Commands

@@ -5,10 +5,10 @@ import { parse } from "url";
 import next from "next";
 import { Server as SocketIOServer, Socket } from "socket.io";
 import { decode } from "next-auth/jwt";
-import mongoose from "mongoose";
+import mongoose, { type Model } from "mongoose";
 import { validateEnv } from "./src/lib/env";
 import { connectDB } from "./src/lib/mongodb";
-import { Board } from "./src/models/Board";
+import { Board, type IBoard } from "./src/models/Board";
 import { rateLimit, sweepExpired } from "./src/lib/rateLimit";
 import { setRealtimeServer } from "./src/lib/realtime";
 import { resolveClientIp, setClientIpHeader } from "./src/lib/clientIp";
@@ -44,7 +44,7 @@ async function isBoardMember(
 ): Promise<boolean> {
   if (!mongoose.isValidObjectId(boardId)) return false;
 
-  const board = await Board.findById(boardId).lean();
+  const board = await (Board as Model<IBoard>).findById(boardId).lean();
   if (!board) return false;
 
   const isOwner = board.ownerId.toString() === userId;

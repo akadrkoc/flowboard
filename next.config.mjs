@@ -22,6 +22,8 @@ function buildContentSecurityPolicy() {
 
 const nextConfig = {
   poweredByHeader: false,
+  // next/image is not used. This also turns off the /_next/image endpoint.
+  images: { unoptimized: true },
   async headers() {
     return [
       {
