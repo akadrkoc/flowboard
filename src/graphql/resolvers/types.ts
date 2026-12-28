@@ -32,7 +32,7 @@ export const typeResolvers = {
       await requireBoardMember(ctx, boardId);
 
       const cards = await Card.find({ columnId: parent._id, deletedAt: null })
-        .sort({ order: 1 })
+        .sort({ order: 1, _id: 1 })
         .lean();
       return cards;
     },
@@ -64,6 +64,8 @@ export const typeResolvers = {
 
   Sprint: {
     id: (parent: { _id: string }) => parent._id.toString(),
+    startDate: (parent: { startDate: Date }) => parent.startDate.toISOString(),
+    endDate: (parent: { endDate: Date }) => parent.endDate.toISOString(),
     boardId: (parent: { boardId: string }) => parent.boardId.toString(),
   },
 

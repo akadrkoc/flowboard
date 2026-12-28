@@ -110,23 +110,25 @@ export function mergeColumnOnDelete(
   columnId: string
 ): Column[] {
   const deletedCol = columns.find((c) => c.id === columnId);
-  const firstOtherCol = columns.find((c) => c.id !== columnId);
+  const remaining = columns.filter((c) => c.id !== columnId);
+  // Cards count as completed only in the last column (same rule as the server).
+  const isLast = remaining.length === 1;
 
-  return columns
-    .filter((c) => c.id !== columnId)
-    .map((c) => {
-      if (c.id === firstOtherCol?.id && deletedCol) {
-        const baseOrder = c.cards.length;
-        const merged = [
-          ...c.cards,
-          ...deletedCol.cards.map((card, i) => ({
-            ...card,
-            columnId: c.id,
-            order: baseOrder + i,
-          })),
-        ];
-        return { ...c, cards: merged };
-      }
-      return c;
-    });
+  return remaining.map((c, index) => {
+    if (index !== 0 || !deletedCol) return c;
+
+    const baseOrder = c.cards.length;
+    const merged = [
+      ...c.cards,
+      ...deletedCol.cards.map((card, i) => ({
+        ...card,
+        columnId: c.id,
+        order: baseOrder + i,
+        completedAt: isLast
+          ? (card.completedAt ?? new Date().toISOString())
+          : undefined,
+      })),
+    ];
+    return { ...c, cards: merged };
+  });
 }

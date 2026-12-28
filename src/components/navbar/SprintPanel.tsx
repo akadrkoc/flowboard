@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Zap, Check, X } from "lucide-react";
 import { useBoardStore } from "@/store/boardStore";
 import { useIsBoardOwner } from "@/hooks/useIsBoardOwner";
+import { sprintDay } from "@/lib/sprintDay";
 import { useClickOutside } from "@/hooks/useClickOutside";
 
 export default function SprintPanel() {
@@ -99,8 +100,8 @@ export default function SprintPanel() {
                     {activeSprint.name}
                   </p>
                   <p className="text-xs text-violet-500 dark:text-violet-400">
-                    {new Date(activeSprint.startDate).toLocaleDateString()} –{" "}
-                    {new Date(activeSprint.endDate).toLocaleDateString()}
+                    {sprintDay(activeSprint.startDate).toLocaleDateString()} –{" "}
+                    {sprintDay(activeSprint.endDate).toLocaleDateString()}
                   </p>
                 </div>
                 {isOwner && (
@@ -202,7 +203,7 @@ export default function SprintPanel() {
                         {s.name}
                       </span>
                       <span className="text-xs text-muted-foreground flex-shrink-0 ml-2">
-                        {new Date(s.startDate).toLocaleDateString()}
+                        {sprintDay(s.startDate).toLocaleDateString()}
                       </span>
                     </div>
                   ))}

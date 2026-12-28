@@ -65,6 +65,8 @@ src/
     typeDefs.ts           # GraphQL schema
     resolvers.ts          # GraphQL resolvers (auth context destekli)
     auth.ts               # Auth helpers ve input validation
+    cardOrder.ts          # Kart sirasini degistiren tek yer (transaction icinde)
+    transaction.ts        # inTransaction: yayin ve log transaction'dan sonra
   lib/
     mongodb.ts            # Mongoose connection helper (cached)
     graphqlFetch.ts       # Lightweight GraphQL client (fetch-based)

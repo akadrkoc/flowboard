@@ -5,6 +5,8 @@ export interface IBoard extends Document {
   ownerId: Types.ObjectId;
   memberIds: Types.ObjectId[];
   columnIds: Types.ObjectId[];
+  /** Raised by transactions so that simultaneous ones notice each other. */
+  revision: number;
 }
 
 const BoardSchema = new Schema<IBoard>(
@@ -13,6 +15,7 @@ const BoardSchema = new Schema<IBoard>(
     ownerId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     memberIds: [{ type: Schema.Types.ObjectId, ref: "User" }],
     columnIds: [{ type: Schema.Types.ObjectId, ref: "Column" }],
+    revision: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

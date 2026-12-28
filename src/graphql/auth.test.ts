@@ -33,10 +33,14 @@ describe("validateMoveIndex", () => {
     expect(validateMoveIndex(2, 4, true)).toBe(2);
   });
 
-  it("rejects negative and out-of-range indices", () => {
+  it("rejects negative and fractional indices", () => {
     expect(() => validateMoveIndex(-1, 3, false)).toThrow(GraphQLError);
-    expect(() => validateMoveIndex(4, 3, false)).toThrow(GraphQLError);
-    expect(() => validateMoveIndex(4, 4, true)).toThrow(GraphQLError);
+    expect(() => validateMoveIndex(1.5, 3, false)).toThrow(GraphQLError);
+  });
+
+  it("treats an index past the end as the end", () => {
+    expect(validateMoveIndex(4, 3, false)).toBe(3);
+    expect(validateMoveIndex(4, 4, true)).toBe(3);
   });
 });
 

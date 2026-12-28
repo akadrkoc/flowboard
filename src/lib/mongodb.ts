@@ -19,6 +19,12 @@ export async function connectDB() {
     mongoCache.promise = mongoose.connect(uri);
   }
 
-  mongoCache.conn = await mongoCache.promise;
+  try {
+    mongoCache.conn = await mongoCache.promise;
+  } catch (err) {
+    // Keep no failed attempt, or every later call would wait for it again.
+    mongoCache.promise = null;
+    throw err;
+  }
   return mongoCache.conn;
 }

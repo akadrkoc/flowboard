@@ -16,10 +16,18 @@ import {
   validateName,
   validateEmail,
   validateDateRange,
-  validateMoveIndex,
 } from "@/graphql/auth";
 import { applyAssigneeInput } from "@/graphql/assigneeInput";
 import { getActorFromUserId, logActivity } from "@/graphql/activityLog";
+import {
+  insertCard,
+  lockBoard,
+  moveCardsToColumn,
+  removeColumn,
+  softDeleteCards,
+  undeleteCard,
+} from "@/graphql/cardOrder";
+import { inTransaction } from "@/graphql/transaction";
 import {
   assertRemoveMemberAllowed,
   isBoardMemberUser,
@@ -43,6 +51,84 @@ import {
 } from "@/graphql/realtimeBroadcast";
 import { revokeBoardAccess } from "@/lib/realtime";
 
+const MAX_BULK_CARDS = 100;
+
+/** Finds a card for a change. Deleted cards can only be restored. */
+async function findActiveCard(cardId: string) {
+  const card = await Card.findOne({ _id: cardId, deletedAt: null });
+  if (!card)
+    throw new GraphQLError("Card not found", {
+      extensions: { code: "NOT_FOUND" },
+    });
+  return card;
+}
+
+/** Checks a target column for cards of the given board. */
+async function requireTargetColumn(columnId: string, boardId: string) {
+  const column = await Column.findById(columnId);
+  if (!column) {
+    throw new GraphQLError("Target column not found", {
+      extensions: { code: "NOT_FOUND" },
+    });
+  }
+  if (column.boardId.toString() !== boardId) {
+    throw new GraphQLError("Cannot move card across boards", {
+      extensions: { code: "FORBIDDEN" },
+    });
+  }
+  return column;
+}
+
+/**
+ * Checks the card list of a bulk mutation: a sensible number of existing cards,
+ * all on one board that the user belongs to.
+ */
+async function requireBulkCards(ctx: GraphQLContext, cardIds: string[]) {
+  requireAuth(ctx);
+  if (cardIds.length === 0 || cardIds.length > MAX_BULK_CARDS) {
+    throw new GraphQLError(`Select between 1 and ${MAX_BULK_CARDS} cards`, {
+      extensions: { code: "BAD_USER_INPUT" },
+    });
+  }
+  await connectDB();
+
+  const ids = [...new Set(cardIds)];
+  const cards = await Card.find({ _id: { $in: ids } }).lean();
+  if (cards.length !== ids.length) {
+    throw new GraphQLError("Card not found", {
+      extensions: { code: "NOT_FOUND" },
+    });
+  }
+  const boardIds = [...new Set(cards.map((card) => card.boardId.toString()))];
+  for (const boardId of boardIds) await requireBoardMember(ctx, boardId);
+  if (boardIds.length > 1) {
+    throw new GraphQLError("All cards must be on the same board", {
+      extensions: { code: "BAD_USER_INPUT" },
+    });
+  }
+  return { ids, boardId: boardIds[0] as string };
+}
+
+async function logCardsMoved(
+  userId: string,
+  cardIds: string[],
+  columnName: string
+): Promise<void> {
+  const actor = await getActorFromUserId(userId);
+  await Promise.all(
+    cardIds.map((cardId) =>
+      logActivity({
+        cardId,
+        type: "status_changed",
+        text: `Moved to ${columnName}`,
+        actorId: userId,
+        actorName: actor.actorName,
+        actorImage: actor.actorImage,
+      })
+    )
+  );
+}
+
 export const mutationResolvers = {
   createBoard: async (
     _: unknown,
@@ -53,26 +139,25 @@ export const mutationResolvers = {
     validateName(name, "Board name");
     await connectDB();
 
-    const board = await Board.create({
-      name: name.trim(),
-      ownerId: userId,
-      memberIds: [userId],
-      columnIds: [],
+    return inTransaction(async (session) => {
+      const board = new Board({
+        name: name.trim(),
+        ownerId: userId,
+        memberIds: [userId],
+      });
+      const defaultColumns = ["To Do", "In Progress", "Review", "Done"];
+      const columns = await Column.insertMany(
+        defaultColumns.map((colName, i) => ({
+          name: colName,
+          boardId: board._id,
+          order: i,
+        })),
+        { session }
+      );
+      board.columnIds = columns.map((c) => c._id);
+      await board.save({ session });
+      return board;
     });
-
-    const defaultColumns = ["To Do", "In Progress", "Review", "Done"];
-    const columnDocs = await Column.insertMany(
-      defaultColumns.map((colName, i) => ({
-        name: colName,
-        boardId: board._id,
-        order: i,
-      }))
-    );
-
-    board.columnIds = columnDocs.map((c) => c._id);
-    await board.save();
-
-    return board;
   },
 
   createCard: async (
@@ -105,15 +190,11 @@ export const mutationResolvers = {
       column.boardId.toString()
     );
 
-    const lastCard = await Card.findOne({ columnId }).sort({ order: -1 }).lean();
-    const nextOrder = lastCard ? (lastCard as { order: number }).order + 1 : 0;
-
-    const card = await Card.create({
-      ...sanitized,
-      columnId,
-      boardId: column.boardId,
-      order: nextOrder,
-    });
+    const boardId = column.boardId.toString();
+    const card = await inTransaction((session) =>
+      insertCard(boardId, columnId, sanitized, session)
+    );
+    broadcastCardCreated(ctx, boardId, card);
 
     const actor = await getActorFromUserId(userId);
     await logActivity({
@@ -124,8 +205,6 @@ export const mutationResolvers = {
       actorName: actor.actorName,
       actorImage: actor.actorImage,
     });
-
-    broadcastCardCreated(ctx, column.boardId.toString(), card);
 
     return card;
   },
@@ -142,110 +221,58 @@ export const mutationResolvers = {
     const userId = requireAuth(ctx);
     await connectDB();
 
-    const card = await Card.findById(cardId);
-    if (!card)
-      throw new GraphQLError("Card not found", {
-        extensions: { code: "NOT_FOUND" },
-      });
+    const card = await findActiveCard(cardId);
+    const boardId = card.boardId.toString();
+    await requireBoardMember(ctx, boardId);
+    const toColumn = await requireTargetColumn(toColumnId, boardId);
 
-    await requireBoardMember(ctx, card.boardId.toString());
-
-    const toColumn = await Column.findById(toColumnId).lean();
-    if (!toColumn) {
-      throw new GraphQLError("Target column not found", {
-        extensions: { code: "NOT_FOUND" },
-      });
-    }
-    if (
-      (toColumn as { boardId: { toString(): string } }).boardId.toString() !==
-      card.boardId.toString()
-    ) {
-      throw new GraphQLError("Cannot move card across boards", {
-        extensions: { code: "FORBIDDEN" },
-      });
-    }
-
-    const fromColumnId = card.columnId.toString();
-    const isMovingColumns = fromColumnId !== toColumnId;
-
-    const targetCardCount = await Card.countDocuments({
-      columnId: toColumnId,
-      deletedAt: null,
-    });
-    const boundedIndex = validateMoveIndex(
-      newIndex,
-      targetCardCount,
-      !isMovingColumns
+    const { card: movedCard, changedColumn } = await inTransaction(
+      async (session) => {
+        const before = await Card.findById(cardId).session(session).lean();
+        const { cards } = await moveCardsToColumn(
+          boardId,
+          [cardId],
+          toColumnId,
+          newIndex,
+          session
+        );
+        return {
+          card: cards[0],
+          changedColumn: before?.columnId.toString() !== toColumnId,
+        };
+      }
     );
 
-    if (isMovingColumns) {
-      await Card.updateMany(
-        { columnId: fromColumnId, order: { $gt: card.order } },
-        { $inc: { order: -1 } }
-      );
+    broadcastCardMoved(ctx, boardId, cardId, toColumnId, movedCard.order);
+    if (changedColumn) await logCardsMoved(userId, [cardId], toColumn.name);
 
-      await Card.updateMany(
-        { columnId: toColumnId, order: { $gte: boundedIndex } },
-        { $inc: { order: 1 } }
-      );
+    return movedCard;
+  },
 
-      card.columnId = toColumnId as unknown as typeof card.columnId;
+  moveCards: async (
+    _: unknown,
+    { cardIds, toColumnId }: { cardIds: string[]; toColumnId: string },
+    ctx: GraphQLContext
+  ) => {
+    const userId = requireAuth(ctx);
+    const { ids, boardId } = await requireBulkCards(ctx, cardIds);
+    const toColumn = await requireTargetColumn(toColumnId, boardId);
 
-      const allColumns = await Column.find({ boardId: card.boardId })
-        .sort({ order: 1 })
-        .lean();
-      const lastColumn = allColumns[allColumns.length - 1];
-      if (lastColumn && lastColumn._id.toString() === toColumnId) {
-        card.completedAt = new Date();
-      } else {
-        card.completedAt = null as unknown as Date;
-      }
-    } else {
-      const oldIndex = card.order;
-      if (oldIndex < boundedIndex) {
-        await Card.updateMany(
-          {
-            columnId: toColumnId,
-            order: { $gt: oldIndex, $lte: boundedIndex },
-          },
-          { $inc: { order: -1 } }
-        );
-      } else if (oldIndex > boundedIndex) {
-        await Card.updateMany(
-          {
-            columnId: toColumnId,
-            order: { $gte: boundedIndex, $lt: oldIndex },
-          },
-          { $inc: { order: 1 } }
-        );
-      }
-    }
-
-    card.order = boundedIndex;
-    await card.save();
-
-    if (isMovingColumns) {
-      const actor = await getActorFromUserId(userId);
-      const toName = (toColumn as { name: string }).name;
-      await logActivity({
-        cardId,
-        type: "status_changed",
-        text: `Moved to ${toName}`,
-        actorId: userId,
-        actorName: actor.actorName,
-        actorImage: actor.actorImage,
-      });
-    }
-
-    broadcastCardMoved(
-      ctx,
-      card.boardId.toString(),
-      cardId,
-      toColumnId,
-      boundedIndex
+    const { cards, moved } = await inTransaction((session) =>
+      moveCardsToColumn(boardId, ids, toColumnId, undefined, session)
     );
 
-    return card;
+    // Sent in order: each card lands behind the one before it.
+    for (const card of moved) {
+      broadcastCardMoved(ctx, boardId, card.id, toColumnId, card.order);
+    }
+    await logCardsMoved(
+      userId,
+      moved.map((card) => card.id),
+      toColumn.name
+    );
+
+    return cards;
   },
 
   updateCard: async (
@@ -259,12 +286,7 @@ export const mutationResolvers = {
     const userId = requireAuth(ctx);
     await connectDB();
 
-    const existingCard = await Card.findById(cardId);
-    if (!existingCard)
-      throw new GraphQLError("Card not found", {
-        extensions: { code: "NOT_FOUND" },
-      });
-
+    const existingCard = await findActiveCard(cardId);
     await requireBoardMember(ctx, existingCard.boardId.toString());
     let sanitized = sanitizeCardInput(input);
     const boardId = existingCard.boardId.toString();
@@ -272,6 +294,23 @@ export const mutationResolvers = {
     const oldAssignee = existingCard.assigneeId?.toString() ?? null;
 
     sanitized = await applyAssigneeInput(sanitized, boardId);
+
+    if (Object.keys(sanitized).length === 0) {
+      return existingCard;
+    }
+
+    const card = await Card.findOneAndUpdate(
+      { _id: cardId, deletedAt: null },
+      sanitized,
+      { returnDocument: "after" }
+    ).lean();
+    // Deleted since it was read above.
+    if (!card)
+      throw new GraphQLError("Card not found", {
+        extensions: { code: "NOT_FOUND" },
+      });
+
+    broadcastCardUpdated(ctx, boardId, cardId, sanitized);
 
     if (hadAssigneeChange) {
       const newAssignee =
@@ -307,16 +346,6 @@ export const mutationResolvers = {
       }
     }
 
-    if (Object.keys(sanitized).length === 0) {
-      return existingCard;
-    }
-
-    const card = await Card.findByIdAndUpdate(cardId, sanitized, {
-      new: true,
-    }).lean();
-
-    broadcastCardUpdated(ctx, boardId, cardId, sanitized);
-
     return card;
   },
 
@@ -336,15 +365,27 @@ export const mutationResolvers = {
 
     await requireBoardMember(ctx, card.boardId.toString());
 
-    card.deletedAt = new Date();
-    await card.save();
-
-    await Card.updateMany(
-      { columnId: card.columnId, deletedAt: null, order: { $gt: card.order } },
-      { $inc: { order: -1 } }
+    const boardId = card.boardId.toString();
+    const deleted = await inTransaction((session) =>
+      softDeleteCards(boardId, [cardId], session)
     );
+    // Empty when the card was deleted before; then there is nothing to announce.
+    if (deleted.length > 0) broadcastCardDeleted(ctx, boardId, cardId);
 
-    broadcastCardDeleted(ctx, card.boardId.toString(), cardId);
+    return true;
+  },
+
+  deleteCards: async (
+    _: unknown,
+    { cardIds }: { cardIds: string[] },
+    ctx: GraphQLContext
+  ) => {
+    const { ids, boardId } = await requireBulkCards(ctx, cardIds);
+
+    const deleted = await inTransaction((session) =>
+      softDeleteCards(boardId, ids, session)
+    );
+    for (const card of deleted) broadcastCardDeleted(ctx, boardId, card.id);
 
     return true;
   },
@@ -365,27 +406,13 @@ export const mutationResolvers = {
 
     await requireBoardMember(ctx, card.boardId.toString());
 
-    if (!card.deletedAt) {
-      throw new GraphQLError("Card is not deleted", {
-        extensions: { code: "BAD_USER_INPUT" },
-      });
-    }
+    const boardId = card.boardId.toString();
+    const restored = await inTransaction((session) =>
+      undeleteCard(boardId, cardId, session)
+    );
+    broadcastCardCreated(ctx, boardId, restored);
 
-    const lastCard = await Card.findOne({
-      columnId: card.columnId,
-      deletedAt: null,
-    })
-      .sort({ order: -1 })
-      .lean();
-    const nextOrder = lastCard ? (lastCard as { order: number }).order + 1 : 0;
-
-    card.deletedAt = null as unknown as Date;
-    card.order = nextOrder;
-    await card.save();
-
-    broadcastCardCreated(ctx, card.boardId.toString(), card);
-
-    return card;
+    return restored;
   },
 
   addColumn: async (
@@ -397,24 +424,29 @@ export const mutationResolvers = {
     validateName(name, "Column name");
     await connectDB();
 
-    const board = await Board.findById(boardId);
-    if (!board)
-      throw new GraphQLError("Board not found", {
-        extensions: { code: "NOT_FOUND" },
-      });
-
-    const lastColumn = await Column.findOne({ boardId })
-      .sort({ order: -1 })
-      .lean();
-    const nextOrder = lastColumn ? (lastColumn as { order: number }).order + 1 : 0;
-
-    const column = await Column.create({
-      name: name.trim(),
-      boardId,
-      order: nextOrder,
+    const column = await inTransaction(async (session) => {
+      await lockBoard(boardId, session);
+      const lastColumn = await Column.findOne({ boardId })
+        .sort({ order: -1 })
+        .session(session)
+        .lean();
+      const [created] = await Column.create(
+        [
+          {
+            name: name.trim(),
+            boardId,
+            order: lastColumn ? lastColumn.order + 1 : 0,
+          },
+        ],
+        { session }
+      );
+      await Board.updateOne(
+        { _id: boardId },
+        { $push: { columnIds: created._id } },
+        { session }
+      );
+      return created;
     });
-    board.columnIds.push(column._id);
-    await board.save();
 
     broadcastColumnAdded(ctx, boardId, column._id.toString(), column.name);
 
@@ -449,7 +481,7 @@ export const mutationResolvers = {
     const column = await Column.findByIdAndUpdate(
       columnId,
       { name: name.trim() },
-      { new: true }
+      { returnDocument: "after" }
     ).lean();
 
     broadcastColumnRenamed(
@@ -487,38 +519,9 @@ export const mutationResolvers = {
     const userId = await requireBoardOwner(ctx, column.boardId.toString());
     const columnName = column.name;
 
-    const firstColumn = await Column.findOne({
-      boardId: column.boardId,
-      _id: { $ne: columnId },
-    })
-      .sort({ order: 1 })
-      .lean();
-
-    if (firstColumn) {
-      const lastCard = await Card.findOne({
-        columnId: firstColumn._id,
-        deletedAt: null,
-      })
-        .sort({ order: -1 })
-        .lean();
-      let nextOrder = lastCard ? (lastCard as { order: number }).order + 1 : 0;
-
-      const cardsToMove = await Card.find({
-        columnId,
-        deletedAt: null,
-      }).sort({ order: 1 });
-      for (const card of cardsToMove) {
-        card.columnId = firstColumn._id;
-        card.order = nextOrder++;
-        await card.save();
-      }
-    }
-
-    await Board.findByIdAndUpdate(column.boardId, {
-      $pull: { columnIds: column._id },
-    });
-
-    await Column.findByIdAndDelete(columnId);
+    await inTransaction((session) =>
+      removeColumn(column.boardId.toString(), columnId, session)
+    );
 
     broadcastColumnDeleted(ctx, column.boardId.toString(), columnId);
 
@@ -649,14 +652,26 @@ export const mutationResolvers = {
     validateDateRange(startDate, endDate);
     await connectDB();
 
-    await Sprint.updateMany({ boardId, isActive: true }, { isActive: false });
-
-    const sprint = await Sprint.create({
-      name: name.trim(),
-      boardId,
-      startDate: new Date(startDate),
-      endDate: new Date(endDate),
-      isActive: true,
+    const sprint = await inTransaction(async (session) => {
+      await lockBoard(boardId, session);
+      await Sprint.updateMany(
+        { boardId, isActive: true },
+        { isActive: false },
+        { session }
+      );
+      const [created] = await Sprint.create(
+        [
+          {
+            name: name.trim(),
+            boardId,
+            startDate: new Date(startDate),
+            endDate: new Date(endDate),
+            isActive: true,
+          },
+        ],
+        { session }
+      );
+      return created;
     });
     broadcastSprintsChanged(ctx, boardId);
 
@@ -687,8 +702,16 @@ export const mutationResolvers = {
 
     const userId = await requireBoardOwner(ctx, sprint.boardId.toString());
 
-    sprint.isActive = false;
-    await sprint.save();
+    const completed = await Sprint.findOneAndUpdate(
+      { _id: sprintId, isActive: true },
+      { isActive: false },
+      { returnDocument: "after" }
+    );
+    // Someone completed it already; there is nothing left to do or announce.
+    if (!completed) {
+      sprint.isActive = false;
+      return sprint;
+    }
     broadcastSprintsChanged(ctx, sprint.boardId.toString());
 
     await logSecurityEvent({
@@ -700,7 +723,7 @@ export const mutationResolvers = {
       details: sprint.name,
     });
 
-    return sprint;
+    return completed;
   },
 
   addComment: async (
@@ -722,11 +745,7 @@ export const mutationResolvers = {
       });
     }
 
-    const card = await Card.findById(cardId).lean();
-    if (!card)
-      throw new GraphQLError("Card not found", {
-        extensions: { code: "NOT_FOUND" },
-      });
+    const card = await findActiveCard(cardId);
 
     await requireBoardMember(
       ctx,
@@ -762,11 +781,7 @@ export const mutationResolvers = {
     validateName(title, "Subtask title");
     await connectDB();
 
-    const card = await Card.findById(cardId);
-    if (!card)
-      throw new GraphQLError("Card not found", {
-        extensions: { code: "NOT_FOUND" },
-      });
+    const card = await findActiveCard(cardId);
     await requireBoardMember(ctx, card.boardId.toString());
 
     const last = await Subtask.findOne({ cardId }).sort({ order: -1 }).lean();
@@ -806,11 +821,7 @@ export const mutationResolvers = {
         extensions: { code: "NOT_FOUND" },
       });
 
-    const card = await Card.findById(subtask.cardId);
-    if (!card)
-      throw new GraphQLError("Card not found", {
-        extensions: { code: "NOT_FOUND" },
-      });
+    const card = await findActiveCard(subtask.cardId);
     await requireBoardMember(ctx, card.boardId.toString());
 
     subtask.completed = !subtask.completed;
@@ -847,11 +858,7 @@ export const mutationResolvers = {
         extensions: { code: "NOT_FOUND" },
       });
 
-    const card = await Card.findById(subtask.cardId);
-    if (!card)
-      throw new GraphQLError("Card not found", {
-        extensions: { code: "NOT_FOUND" },
-      });
+    const card = await findActiveCard(subtask.cardId);
     await requireBoardMember(ctx, card.boardId.toString());
 
     subtask.title = title.trim();
@@ -874,11 +881,7 @@ export const mutationResolvers = {
         extensions: { code: "NOT_FOUND" },
       });
 
-    const card = await Card.findById(subtask.cardId);
-    if (!card)
-      throw new GraphQLError("Card not found", {
-        extensions: { code: "NOT_FOUND" },
-      });
+    const card = await findActiveCard(subtask.cardId);
     await requireBoardMember(ctx, card.boardId.toString());
 
     await Subtask.findByIdAndDelete(subtaskId);
