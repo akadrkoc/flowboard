@@ -7,22 +7,27 @@ import { authOptions } from "@/lib/auth";
 import { CLIENT_IP_HEADER, readClientIp } from "@/lib/clientIp";
 import { rateLimit, retryAfterSeconds, sweepExpired } from "@/lib/rateLimit";
 import { validateEnv } from "@/lib/env";
+import { verifySocketId } from "@/lib/realtime";
+import { SOCKET_ID_HEADER } from "@/types/realtime";
 
 export interface GraphQLContext {
   userId: string | null;
+  /** The verified live connection of the tab that sent this request. */
+  socketId?: string;
 }
 
 const server = new ApolloServer<GraphQLContext>(createApolloOptions());
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const apolloHandler = startServerAndCreateNextHandler<NextRequest>(server as any, {
-  context: async (): Promise<GraphQLContext> => {
+  context: async (req): Promise<GraphQLContext> => {
     const session = await getServerSession(authOptions);
     const userId =
       (session?.user as Record<string, unknown> | undefined)?.id as
         | string
         | null ?? null;
-    return { userId };
+    const socketId = verifySocketId(req.headers.get(SOCKET_ID_HEADER), userId);
+    return { userId, socketId };
   },
 });
 

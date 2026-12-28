@@ -152,7 +152,7 @@ src/
 
 ## Security
 
-All GraphQL queries and mutations require authentication. Board data is scoped to members only — users can only access boards they own or have been invited to. Input validation is enforced on all user-submitted data (including due dates and card move indices). Socket.io connections are authenticated via JWT and board membership is verified before joining rooms. Real-time updates are broadcast server-side only after successful GraphQL mutations (`npm run dev` or `npm start`).
+All GraphQL queries and mutations require authentication. Board data is scoped to members only — users can only access boards they own or have been invited to. Input validation is enforced on all user-submitted data (including due dates and card move indices). Socket.io connections are authenticated via JWT and board membership is verified before joining rooms. Real-time updates are broadcast server-side only after successful GraphQL mutations (`npm run dev` or `npm start`). Removing a member closes the board in all of their open tabs, and a connection ends together with its session. WebSocket connections from other origins are rejected; each user can have 10 connections, each with up to 5 boards.
 
 Login allows 50 attempts per IP and 10 failures per IP and email every 15 minutes; registration allows 10 per IP every hour. Request bodies are limited to 1 MB, and one GraphQL request can contain at most 5 mutations or 10 queries and 1,000 tokens.
 

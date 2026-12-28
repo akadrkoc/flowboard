@@ -35,6 +35,23 @@ export function mapApiColumns(columns: any[]): Column[] {
   }));
 }
 
+/**
+ * Replaces an optimistic item with the one the server created. If a live event
+ * already added the real one, the temporary item is simply dropped.
+ */
+export function settleTempItem<T extends { id: string }>(
+  items: T[],
+  tempId: string,
+  created: Partial<T> & { id: string }
+): T[] {
+  if (items.some((item) => item.id === created.id)) {
+    return items.filter((item) => item.id !== tempId);
+  }
+  return items.map((item) =>
+    item.id === tempId ? { ...item, ...created } : item
+  );
+}
+
 /** Optimistic card move shared by moveCardLocal and socket card-moved handler. */
 export function applyCardMove(
   columns: Column[],

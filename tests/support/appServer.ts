@@ -30,6 +30,7 @@ export async function startAppServer(options: AppServerOptions) {
     throw new Error("No production build found. Run `npm run build` first.");
   }
   assertLocalMongoUri(options.mongoUri);
+  const secret = randomBytes(32).toString("hex");
 
   const child = spawn(process.execPath, ["dist/server.js"], {
     // Values set here win over .env.local, which server.ts also loads.
@@ -38,7 +39,7 @@ export async function startAppServer(options: AppServerOptions) {
       NODE_ENV: "production",
       MONGODB_URI: options.mongoUri,
       NEXTAUTH_URL: options.publicUrl,
-      NEXTAUTH_SECRET: randomBytes(32).toString("hex"),
+      NEXTAUTH_SECRET: secret,
       TRUSTED_PROXY_HOPS: String(options.trustedProxyHops),
       GRAPHQL_RATE_LIMIT: "120",
       GRAPHQL_MAX_DEPTH: "10",
@@ -71,6 +72,8 @@ export async function startAppServer(options: AppServerOptions) {
 
   return {
     url: `http://localhost:${options.port}`,
+    /** Lets tests sign their own session tokens. */
+    secret,
     stop: () =>
       new Promise<void>((resolve) => {
         child.once("exit", () => resolve());

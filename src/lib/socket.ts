@@ -1,8 +1,11 @@
 import { io, type Socket } from "socket.io-client";
+import type { ClientToServerEvents, ServerToClientEvents } from "@/types/realtime";
 
-let socket: Socket | null = null;
+export type BoardSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
-export function getSocket(): Socket {
+let socket: BoardSocket | null = null;
+
+export function getSocket(): BoardSocket {
   if (!socket) {
     socket = io({
       path: "/socket.io",
@@ -11,4 +14,9 @@ export function getSocket(): Socket {
     });
   }
   return socket;
+}
+
+/** The ID of the live connection, or undefined when there is none right now. */
+export function getConnectedSocketId(): string | undefined {
+  return socket?.connected ? socket.id : undefined;
 }
