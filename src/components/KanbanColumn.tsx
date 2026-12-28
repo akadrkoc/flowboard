@@ -24,7 +24,10 @@ export default function KanbanColumn({ column, index }: KanbanColumnProps) {
   const cardIds = column.cards.map((c) => c.id);
 
   return (
-    <div className="w-full md:w-[280px] lg:w-[300px] flex-shrink-0 flex flex-col md:h-full md:min-h-0">
+    <div
+      data-testid="kanban-column"
+      className="w-full md:w-[280px] lg:w-[300px] flex-shrink-0 flex flex-col md:h-full md:min-h-0"
+    >
       <KanbanColumnHeader column={column} index={index} />
 
       <div

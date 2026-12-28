@@ -93,6 +93,10 @@ npm run dev      # Custom server (Next.js + Socket.io, localhost:3000)
 npm run dev:next # Sadece Next.js dev server (Socket.io yok)
 npm run build    # Production build
 npm run lint     # ESLint
+npm run typecheck   # TypeScript
+npm test            # Birim + yetki matrisi testleri (kendi gecici MongoDB'sini acar)
+npm run test:server # dist/server.js'e karsi HTTP ve socket testleri (once build)
+npm run test:e2e    # Playwright testleri (once build)
 ```
 
 ## Environment Variables

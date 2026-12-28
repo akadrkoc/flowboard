@@ -8,8 +8,6 @@ import { CLIENT_IP_HEADER, readClientIp } from "@/lib/clientIp";
 import { rateLimit, retryAfterSeconds, sweepExpired } from "@/lib/rateLimit";
 import { validateEnv } from "@/lib/env";
 
-validateEnv();
-
 export interface GraphQLContext {
   userId: string | null;
 }
@@ -37,6 +35,8 @@ function clientKey(req: NextRequest, userId: string | null): string {
 }
 
 async function handler(req: NextRequest) {
+  // Not at module level: `next build` loads this file without any secrets.
+  validateEnv();
   sweepExpired();
 
   // Auth bilinmeden bucket'i secemedigimiz icin oturumu burada bir kez cozuyoruz.
