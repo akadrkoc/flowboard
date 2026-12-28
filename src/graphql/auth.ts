@@ -211,7 +211,10 @@ export function normalizeDueDate(value: unknown): string | null {
   return value;
 }
 
-/** Validate moveCard index against target column bounds. */
+/**
+ * Validate the moveCard index. One past the end means the end: the column may
+ * have become shorter since the client last saw it.
+ */
 export function validateMoveIndex(
   newIndex: number,
   targetCardCount: number,
@@ -232,14 +235,7 @@ export function validateMoveIndex(
     ? Math.max(0, targetCardCount - 1)
     : targetCardCount;
 
-  if (newIndex > maxIndex) {
-    throw new GraphQLError(
-      `newIndex must be between 0 and ${maxIndex} for this column`,
-      { extensions: { code: "BAD_USER_INPUT" } }
-    );
-  }
-
-  return newIndex;
+  return Math.min(newIndex, maxIndex);
 }
 
 export function validateName(name: string, fieldName: string = "Name"): void {

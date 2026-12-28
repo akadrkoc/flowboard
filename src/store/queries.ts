@@ -55,6 +55,7 @@ export const CREATE_CARD_MUTATION = `
       assigneeColor
       columnId
       order
+      completedAt
     }
   }
 `;
@@ -66,6 +67,20 @@ export const MOVE_CARD_MUTATION = `
       columnId
       order
     }
+  }
+`;
+
+export const MOVE_CARDS_MUTATION = `
+  mutation MoveCards($cardIds: [ID!]!, $toColumnId: ID!) {
+    moveCards(cardIds: $cardIds, toColumnId: $toColumnId) {
+      id
+    }
+  }
+`;
+
+export const DELETE_CARDS_MUTATION = `
+  mutation DeleteCards($cardIds: [ID!]!) {
+    deleteCards(cardIds: $cardIds)
   }
 `;
 

@@ -106,8 +106,10 @@ export const typeDefs = `#graphql
     createBoard(name: String!): Board!
     createCard(columnId: ID!, input: CardInput!): Card!
     moveCard(cardId: ID!, toColumnId: ID!, newIndex: Int!): Card!
+    moveCards(cardIds: [ID!]!, toColumnId: ID!): [Card!]!
     updateCard(cardId: ID!, input: CardInput!): Card!
     deleteCard(cardId: ID!): Boolean!
+    deleteCards(cardIds: [ID!]!): Boolean!
     restoreCard(cardId: ID!): Card!
     addColumn(boardId: ID!, name: String!): Column!
     renameColumn(columnId: ID!, name: String!): Column!

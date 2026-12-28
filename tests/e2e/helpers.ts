@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "crypto";
-import { expect, type Browser, type Locator, type Page } from "@playwright/test";
+import { expect, type Browser, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
 
 export interface Account {
   name: string;
@@ -17,9 +17,13 @@ export const newAccount = (name: string): Account => ({
  * A separate browser session with its own cookies. Each one gets its own client
  * IP, because the rate limits are active in these tests too.
  */
-export async function openSession(browser: Browser): Promise<Page> {
+export async function openSession(
+  browser: Browser,
+  options?: BrowserContextOptions
+): Promise<Page> {
   const ip = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
   const context = await browser.newContext({
+    ...options,
     extraHTTPHeaders: { "X-Forwarded-For": ip },
   });
   return context.newPage();

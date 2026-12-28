@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { useBoardStore } from "@/store/boardStore";
+import { sprintDay } from "@/lib/sprintDay";
 import CompletedPerDay from "./CompletedPerDay";
 import CardsByMember from "./CardsByMember";
 import SprintBurndown from "./SprintBurndown";
@@ -46,8 +47,8 @@ export default function AnalyticsDashboard() {
   // gercekten hesaplayabilmek icin start <= end varsayiyoruz.
   const range = useMemo(() => {
     if (activeSprint?.startDate && activeSprint?.endDate) {
-      const start = startOfDay(new Date(activeSprint.startDate));
-      const end = endOfDay(new Date(activeSprint.endDate));
+      const start = sprintDay(activeSprint.startDate);
+      const end = endOfDay(sprintDay(activeSprint.endDate));
       return {
         start,
         end,

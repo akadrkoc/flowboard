@@ -12,6 +12,7 @@ import {
   CREATE_CARD_MUTATION,
   CREATE_SPRINT_MUTATION,
   DELETE_CARD_MUTATION,
+  DELETE_CARDS_MUTATION,
   DELETE_COLUMN_MUTATION,
   DELETE_SUBTASK_MUTATION,
   GET_ACTIVITY_FEED_QUERY,
@@ -23,6 +24,7 @@ import {
   GET_SPRINTS_QUERY,
   INVITE_MEMBER_MUTATION,
   MOVE_CARD_MUTATION,
+  MOVE_CARDS_MUTATION,
   REMOVE_MEMBER_MUTATION,
   RENAME_COLUMN_MUTATION,
   RESTORE_CARD_MUTATION,
@@ -44,6 +46,22 @@ export type { BoardState } from "./boardTypes";
 
 const REFRESH_ATTEMPTS = 10;
 const REFRESH_RETRY_MS = 500;
+/** The server accepts at most this many cards in one bulk request. */
+const MAX_BULK_CARDS = 100;
+
+/** Sends a bulk mutation, in several requests if there are too many cards. */
+async function sendBulk(
+  query: string,
+  cardIds: string[],
+  variables: Record<string, unknown> = {}
+): Promise<void> {
+  // Cards that are still being created are unknown to the server.
+  const saved = cardIds.filter((id) => !id.startsWith("temp-"));
+  for (let i = 0; i < saved.length; i += MAX_BULK_CARDS) {
+    const chunk = saved.slice(i, i + MAX_BULK_CARDS);
+    await graphqlFetch(query, { cardIds: chunk, ...variables });
+  }
+}
 
 /** Everything that belongs to one board and must not carry over to the next. */
 const EMPTY_BOARD = {
@@ -113,10 +131,24 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   bulkDeleteSelected: () => {
     const ids = Object.keys(get().selectedCardIds);
     if (ids.length === 0) return;
-    for (const id of ids) {
-      get().deleteCard(id);
-    }
-    set({ selectedCardIds: {}, selectMode: false });
+    const deleted = get()
+      .columns.flatMap((col) => col.cards)
+      .filter((card) => ids.includes(card.id));
+    set((state) => ({
+      columns: state.columns.map((col) => ({
+        ...col,
+        cards: col.cards.filter((card) => !ids.includes(card.id)),
+      })),
+      lastDeletedCard: deleted[deleted.length - 1] ?? null,
+      selectedCardIds: {},
+      selectMode: false,
+    }));
+
+    sendBulk(DELETE_CARDS_MUTATION, ids).catch((err: unknown) => {
+      console.error("Failed to delete cards:", err);
+      get().pushError(errMessage(err, "Failed to delete cards"));
+      get().refreshBoard();
+    });
   },
 
   bulkMoveSelected: (toColumnId: string) => {
@@ -125,16 +157,20 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     if (ids.length === 0) return;
     const targetCol = columns.find((c) => c.id === toColumnId);
     if (!targetCol) return;
-    let baseIndex = targetCol.cards.length;
+
+    // Like the server: cards go to the end, those already there stay in place.
+    let end = targetCol.cards.length;
     for (const id of ids) {
-      const current = columns
-        .flatMap((c) => c.cards.map((card) => ({ ...card, colId: c.id })))
-        .find((c) => c.id === id);
-      if (!current) continue;
-      get().moveCard(id, toColumnId, baseIndex);
-      if (current.colId !== toColumnId) baseIndex += 1;
+      if (targetCol.cards.some((card) => card.id === id)) continue;
+      get().moveCardLocal(id, toColumnId, end++);
     }
     set({ selectedCardIds: {}, selectMode: false });
+
+    sendBulk(MOVE_CARDS_MUTATION, ids, { toColumnId }).catch((err: unknown) => {
+      console.error("Failed to move cards:", err);
+      get().pushError(errMessage(err, "Failed to move cards"));
+      get().refreshBoard();
+    });
   },
 
   requestAddCard: (columnId: string) =>
@@ -295,6 +331,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
             cards: settleTempItem(col.cards, tempId, {
               id: createdCard.id,
               order: createdCard.order,
+              completedAt: createdCard.completedAt || undefined,
             }),
           })),
         }));
@@ -393,12 +430,18 @@ export const useBoardStore = create<BoardState>((set, get) => ({
 
     if (lastDeletedCard.id.startsWith("temp-")) return;
 
-    graphqlFetch(RESTORE_CARD_MUTATION, { cardId: lastDeletedCard.id }).catch(
-      (err: unknown) => {
+    graphqlFetch(RESTORE_CARD_MUTATION, { cardId: lastDeletedCard.id })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .then((data: any) => {
+        // The column was deleted meanwhile, so the card is now in another one.
+        if (data.restoreCard.columnId !== lastDeletedCard.columnId) {
+          get().refreshBoard();
+        }
+      })
+      .catch((err: unknown) => {
         console.error("Failed to restore card:", err);
         get().pushError(errMessage(err, "Failed to restore card"));
-      }
-    );
+      });
   },
 
   dismissUndo: () => set({ lastDeletedCard: null }),
@@ -677,7 +720,8 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     try {
       await graphqlFetch(COMPLETE_SPRINT_MUTATION, { sprintId });
       set((state) => ({
-        activeSprint: null,
+        activeSprint:
+          state.activeSprint?.id === sprintId ? null : state.activeSprint,
         sprints: state.sprints.map((s) =>
           s.id === sprintId ? { ...s, isActive: false } : s
         ),

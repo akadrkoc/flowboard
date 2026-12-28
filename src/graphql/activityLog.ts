@@ -10,26 +10,31 @@ interface LogActivityParams {
   actorImage?: string;
 }
 
+/** Adds to a card's history; a failure is logged but does not fail the mutation. */
 export async function logActivity(params: LogActivityParams): Promise<void> {
-  let actorName = params.actorName ?? "Someone";
-  let actorImage = params.actorImage;
+  try {
+    let actorName = params.actorName ?? "Someone";
+    let actorImage = params.actorImage;
 
-  if (params.actorId && !params.actorName) {
-    const user = await User.findById(params.actorId).lean();
-    if (user) {
-      actorName = (user as { name: string }).name;
-      actorImage = (user as { image?: string }).image;
+    if (params.actorId && !params.actorName) {
+      const user = await User.findById(params.actorId).lean();
+      if (user) {
+        actorName = (user as { name: string }).name;
+        actorImage = (user as { image?: string }).image;
+      }
     }
-  }
 
-  await Activity.create({
-    cardId: params.cardId,
-    type: params.type,
-    actorId: params.actorId,
-    actorName,
-    actorImage,
-    text: params.text,
-  });
+    await Activity.create({
+      cardId: params.cardId,
+      type: params.type,
+      actorId: params.actorId,
+      actorName,
+      actorImage,
+      text: params.text,
+    });
+  } catch (err) {
+    console.error("[Activity] Failed to write entry:", err);
+  }
 }
 
 export async function getActorFromUserId(userId: string) {

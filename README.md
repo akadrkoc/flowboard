@@ -39,7 +39,7 @@ FlowBoard is a task management tool where teams can organize work visually using
 ### Prerequisites
 
 - Node.js 24 (LTS; pinned in `.nvmrc` and `package.json`)
-- MongoDB Atlas cluster
+- MongoDB: an Atlas cluster, or a local server that runs as a **replica set**. The app uses transactions, which a standalone server does not support. Atlas clusters are always replica sets. Locally: start `mongod --replSet rs0`, run `mongosh --eval "rs.initiate()"` once, and use `mongodb://localhost:27017/flowboard?replicaSet=rs0`.
 
 ### Setup
 
@@ -95,6 +95,10 @@ The tests start their own temporary MongoDB replica set (the binary is downloade
 `tests/integration/authorization.test.ts` lists who may call each query and mutation. It fails when a new field is added to the schema without an entry there.
 
 GitHub Actions runs all of this on every pull request, together with `npm audit` and CodeQL. Nothing is deployed from there.
+
+## One active sprint per board
+
+A unique index allows each board only one active sprint. The app creates it at startup, which fails (with a `[Sprint]` log line, the app keeps running) while a board already has several. To find such boards, set `MONGODB_URI` and run the read-only `node scripts/check-active-sprints.mjs`.
 
 ## Client IP and `TRUSTED_PROXY_HOPS`
 
