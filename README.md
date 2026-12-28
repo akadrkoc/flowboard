@@ -76,8 +76,25 @@ npm run dev:next   # Next.js only — no WebSocket / server-authoritative real-t
 npm run build      # Production build
 npm run start      # Production server (Next.js + Socket.io)
 npm run lint       # Run ESLint
-npm test           # Run security and validation unit tests
+npm run typecheck  # Run TypeScript
 ```
+
+### Tests
+
+```bash
+npm test              # Unit tests + GraphQL authorization tests
+npm run build         # Required before the two commands below
+npm run test:server   # HTTP and WebSocket tests against dist/server.js
+npm run test:e2e      # Playwright browser tests
+```
+
+Run `npx playwright install chromium` once before the first browser test. The two suites that use the compiled server test the last build, so build again after changing code.
+
+The tests start their own temporary MongoDB replica set (the binary is downloaded on first use) and never use `MONGODB_URI`. If that variable is set to a non-local address, they refuse to start.
+
+`tests/integration/authorization.test.ts` lists who may call each query and mutation. It fails when a new field is added to the schema without an entry there.
+
+GitHub Actions runs all of this on every pull request, together with `npm audit` and CodeQL. Nothing is deployed from there.
 
 ## Client IP and `TRUSTED_PROXY_HOPS`
 
@@ -141,7 +158,7 @@ Login allows 50 attempts per IP and 10 failures per IP and email every 15 minute
 
 Response headers include Content-Security-Policy, HSTS, and related hardening headers. JWT sessions expire after `SESSION_MAX_AGE_SECONDS` (default 7 days) and are re-validated against the database on each request.
 
-Board structure changes (columns, sprints, membership) are restricted to the board owner. Sensitive owner actions are recorded in the `AuditLog` collection. Run `npm test` for auth and validation regression checks.
+Board structure changes (columns, sprints, membership) are restricted to the board owner. Sensitive owner actions are recorded in the `AuditLog` collection. See [Tests](#tests) for the regression checks.
 
 ## License
 
