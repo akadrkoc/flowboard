@@ -69,6 +69,8 @@ src/
     mongodb.ts            # Mongoose connection helper (cached)
     graphqlFetch.ts       # Lightweight GraphQL client (fetch-based)
     socket.ts             # Socket.io client singleton
+    socketServer.ts       # Socket.io server (auth, oda uyeligi, limitler)
+    realtime.ts           # GraphQL'den canli yayin, erisim iptali
     auth.ts               # NextAuth config (providers, callbacks)
     assignee.ts           # Assignee initials/color helpers
     rateLimit.ts          # In-memory rate limiter (GraphQL + Socket.io)
@@ -216,5 +218,5 @@ Navbar'daki "Analytics" butonuyla acilir (activeView state).
 - Tailwind dark mode: class-based (`dark:` prefix)
 - Import alias: `@/` -> `src/`
 - GraphQL: Apollo Server (backend), graphqlFetch + inline query strings in boardStore.ts (frontend)
-- Real-time: Socket.io event-based (join-board, card-moved, card-created, card-updated, card-deleted)
+- Real-time: Socket.io event-based. Olay adlari ve yukleri tek yerde: `src/types/realtime.ts`. Sunucu: `src/lib/socketServer.ts` + `realtime.ts`, istemci: `src/store/socketListeners.ts`
 - Auth: NextAuth.js v4, JWT session, middleware route korumasi

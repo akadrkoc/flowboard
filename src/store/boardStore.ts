@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { Card } from "@/types/board";
-import { graphqlFetch } from "@/lib/graphqlFetch";
+import { graphqlFetch, hasPendingMutations } from "@/lib/graphqlFetch";
 import { getSocket } from "@/lib/socket";
 import type { BoardState } from "./boardTypes";
 import {
@@ -34,17 +34,40 @@ import {
   errMessage,
   mapApiColumns,
   mergeColumnOnDelete,
+  settleTempItem,
 } from "./helpers";
-import { attachBoardSocketListeners } from "./socketListeners";
+import { attachBoardSocketListeners, joinCurrentBoard } from "./socketListeners";
 import { VIEW_STORAGE_KEY } from "@/types/views";
 import type { BoardView } from "@/types/views";
 
 export type { BoardState } from "./boardTypes";
 
+const REFRESH_ATTEMPTS = 10;
+const REFRESH_RETRY_MS = 500;
+
+/** Everything that belongs to one board and must not carry over to the next. */
+const EMPTY_BOARD = {
+  boardOwnerId: null,
+  columns: [],
+  members: [],
+  sprints: [],
+  activeSprint: null,
+  commentsByCard: {},
+  activityFeedByCard: {},
+  subtasksByCard: {},
+  lastDeletedCard: null,
+  searchQuery: "",
+  filterPriority: null,
+  filterLabel: null,
+  filterAssignee: null,
+} satisfies Partial<BoardState>;
+
 export const useBoardStore = create<BoardState>((set, get) => ({
   boardId: null,
   boardOwnerId: null,
   boards: [],
+  refreshCount: 0,
+  revokedBoardId: null,
   columns: [],
   loading: false,
   darkMode: true,
@@ -156,11 +179,57 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     }
   },
 
-  initSocket: () => {
+  refreshBoard: async () => {
     const { boardId } = get();
     if (!boardId) return;
-    attachBoardSocketListeners(getSocket(), get, set);
+
+    get().loadMembers();
+    get().loadSprints();
+    set((state) => ({ refreshCount: state.refreshCount + 1 }));
+
+    for (let attempt = 0; attempt < REFRESH_ATTEMPTS; attempt++) {
+      const columnsBefore = get().columns;
+      const wasIdle = !hasPendingMutations();
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const data: any = await graphqlFetch(GET_BOARD_QUERY, { id: boardId });
+        if (get().boardId !== boardId) return;
+
+        // If the board changed while the answer was on its way, by the user or
+        // by a live event, the answer is already outdated. Ask again.
+        if (wasIdle && get().columns === columnsBefore) {
+          set({
+            boardOwnerId: data.board.ownerId ?? null,
+            columns: mapApiColumns(data.board.columns),
+          });
+          return;
+        }
+      } catch (error) {
+        console.error("Failed to refresh board:", error);
+      }
+      await new Promise((resolve) => setTimeout(resolve, REFRESH_RETRY_MS));
+      if (get().boardId !== boardId) return;
+    }
   },
+
+  initSocket: () => {
+    const socket = getSocket();
+    const detach = attachBoardSocketListeners(socket, get, set);
+    return () => {
+      detach();
+      const { boardId } = get();
+      if (boardId && socket.connected) socket.emit("leave-board", boardId);
+    };
+  },
+
+  closeRevokedBoard: () =>
+    set((state) => ({
+      ...EMPTY_BOARD,
+      revokedBoardId: state.boardId,
+      boardId: null,
+      selectMode: false,
+      selectedCardIds: {},
+    })),
 
   moveCardLocal: (cardId, toColumnId, newIndex) => {
     set((state) => {
@@ -223,11 +292,10 @@ export const useBoardStore = create<BoardState>((set, get) => ({
         set((state) => ({
           columns: state.columns.map((col) => ({
             ...col,
-            cards: col.cards.map((c) =>
-              c.id === tempId
-                ? { ...c, id: createdCard.id, order: createdCard.order }
-                : c
-            ),
+            cards: settleTempItem(col.cards, tempId, {
+              id: createdCard.id,
+              order: createdCard.order,
+            }),
           })),
         }));
       })
@@ -361,7 +429,9 @@ export const useBoardStore = create<BoardState>((set, get) => ({
           return {
             commentsByCard: {
               ...state.commentsByCard,
-              [cardId]: [...existing, comment],
+              [cardId]: existing.some((c) => c.id === comment.id)
+                ? existing
+                : [...existing, comment],
             },
           };
         });
@@ -416,7 +486,11 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       set((state) => ({
         subtasksByCard: {
           ...state.subtasksByCard,
-          [cardId]: [...(state.subtasksByCard[cardId] ?? []), subtask],
+          // A live event may have reloaded the list before this answer arrived.
+          [cardId]: [
+            ...(state.subtasksByCard[cardId] ?? []).filter((s) => s.id !== subtask.id),
+            subtask,
+          ],
         },
       }));
       get().loadActivityFeed(cardId);
@@ -530,9 +604,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       .then((data: any) => {
         const col = data.addColumn;
         set((state) => ({
-          columns: state.columns.map((c) =>
-            c.id === tempId ? { ...c, id: col.id } : c
-          ),
+          columns: settleTempItem(state.columns, tempId, { id: col.id }),
         }));
       })
       .catch((err: unknown) => {
@@ -693,31 +765,12 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       // Socket not initialized yet.
     }
 
-    set({
-      loading: true,
-      boardOwnerId: null,
-      columns: [],
-      members: [],
-      sprints: [],
-      activeSprint: null,
-      commentsByCard: {},
-      activityFeedByCard: {},
-      subtasksByCard: {},
-      lastDeletedCard: null,
-      searchQuery: "",
-      filterPriority: null,
-      filterLabel: null,
-      filterAssignee: null,
-    });
+    set({ ...EMPTY_BOARD, loading: true });
 
     await get().loadBoard(newBoardId);
 
-    try {
-      const socket = getSocket();
-      if (socket.connected) socket.emit("join-board", newBoardId);
-    } catch {
-      // initSocket handles subsequent joins.
-    }
+    // Does nothing while still connecting; the "connect" listener joins then.
+    if (get().boardId === newBoardId) joinCurrentBoard(getSocket(), get);
 
     get().loadMembers();
     get().loadSprints();

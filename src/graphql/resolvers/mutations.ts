@@ -37,7 +37,11 @@ import {
   broadcastColumnDeleted,
   broadcastColumnRenamed,
   broadcastCommentAdded,
+  broadcastMembersChanged,
+  broadcastSprintsChanged,
+  broadcastSubtasksChanged,
 } from "@/graphql/realtimeBroadcast";
+import { revokeBoardAccess } from "@/lib/realtime";
 
 export const mutationResolvers = {
   createBoard: async (
@@ -121,7 +125,7 @@ export const mutationResolvers = {
       actorImage: actor.actorImage,
     });
 
-    broadcastCardCreated(column.boardId.toString(), card);
+    broadcastCardCreated(ctx, column.boardId.toString(), card);
 
     return card;
   },
@@ -234,6 +238,7 @@ export const mutationResolvers = {
     }
 
     broadcastCardMoved(
+      ctx,
       card.boardId.toString(),
       cardId,
       toColumnId,
@@ -310,7 +315,7 @@ export const mutationResolvers = {
       new: true,
     }).lean();
 
-    broadcastCardUpdated(boardId, cardId, sanitized);
+    broadcastCardUpdated(ctx, boardId, cardId, sanitized);
 
     return card;
   },
@@ -339,7 +344,7 @@ export const mutationResolvers = {
       { $inc: { order: -1 } }
     );
 
-    broadcastCardDeleted(card.boardId.toString(), cardId);
+    broadcastCardDeleted(ctx, card.boardId.toString(), cardId);
 
     return true;
   },
@@ -378,7 +383,7 @@ export const mutationResolvers = {
     card.order = nextOrder;
     await card.save();
 
-    broadcastCardCreated(card.boardId.toString(), card);
+    broadcastCardCreated(ctx, card.boardId.toString(), card);
 
     return card;
   },
@@ -411,7 +416,7 @@ export const mutationResolvers = {
     board.columnIds.push(column._id);
     await board.save();
 
-    broadcastColumnAdded(boardId, column._id.toString(), column.name);
+    broadcastColumnAdded(ctx, boardId, column._id.toString(), column.name);
 
     await logSecurityEvent({
       boardId,
@@ -448,6 +453,7 @@ export const mutationResolvers = {
     ).lean();
 
     broadcastColumnRenamed(
+      ctx,
       col.boardId.toString(),
       columnId,
       (column as { name: string }).name
@@ -514,7 +520,7 @@ export const mutationResolvers = {
 
     await Column.findByIdAndDelete(columnId);
 
-    broadcastColumnDeleted(column.boardId.toString(), columnId);
+    broadcastColumnDeleted(ctx, column.boardId.toString(), columnId);
 
     await logSecurityEvent({
       boardId: column.boardId.toString(),
@@ -560,6 +566,7 @@ export const mutationResolvers = {
     ) {
       board.memberIds.push(userId as unknown as (typeof board.memberIds)[0]);
       await board.save();
+      broadcastMembersChanged(ctx, boardId);
     }
 
     await logSecurityEvent({
@@ -608,6 +615,8 @@ export const mutationResolvers = {
       (id: { toString(): string }) => id.toString() !== targetUserId
     );
     await board.save();
+    revokeBoardAccess(boardId, targetUserId);
+    broadcastMembersChanged(ctx, boardId);
 
     await logSecurityEvent({
       boardId,
@@ -649,6 +658,7 @@ export const mutationResolvers = {
       endDate: new Date(endDate),
       isActive: true,
     });
+    broadcastSprintsChanged(ctx, boardId);
 
     await logSecurityEvent({
       boardId,
@@ -679,6 +689,7 @@ export const mutationResolvers = {
 
     sprint.isActive = false;
     await sprint.save();
+    broadcastSprintsChanged(ctx, sprint.boardId.toString());
 
     await logSecurityEvent({
       boardId: sprint.boardId.toString(),
@@ -737,7 +748,7 @@ export const mutationResolvers = {
     });
 
     const boardId = (card as { boardId: { toString(): string } }).boardId.toString();
-    broadcastCommentAdded(boardId, cardId, comment);
+    broadcastCommentAdded(ctx, boardId, cardId, comment);
 
     return comment;
   },
@@ -766,6 +777,7 @@ export const mutationResolvers = {
       title: title.trim(),
       order: nextOrder,
     });
+    broadcastSubtasksChanged(ctx, card.boardId.toString(), cardId);
 
     const actor = await getActorFromUserId(userId);
     await logActivity({
@@ -803,6 +815,7 @@ export const mutationResolvers = {
 
     subtask.completed = !subtask.completed;
     await subtask.save();
+    broadcastSubtasksChanged(ctx, card.boardId.toString(), subtask.cardId.toString());
 
     const actor = await getActorFromUserId(userId);
     await logActivity({
@@ -843,6 +856,7 @@ export const mutationResolvers = {
 
     subtask.title = title.trim();
     await subtask.save();
+    broadcastSubtasksChanged(ctx, card.boardId.toString(), subtask.cardId.toString());
     return subtask;
   },
 
@@ -868,6 +882,7 @@ export const mutationResolvers = {
     await requireBoardMember(ctx, card.boardId.toString());
 
     await Subtask.findByIdAndDelete(subtaskId);
+    broadcastSubtasksChanged(ctx, card.boardId.toString(), subtask.cardId.toString());
     return true;
   },
 };

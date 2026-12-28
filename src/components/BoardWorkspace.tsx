@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useBoardStore } from "@/store/boardStore";
 import { isBoardView, VIEW_STORAGE_KEY } from "@/types/views";
 import AppShell from "@/components/shell/AppShell";
@@ -18,6 +18,7 @@ interface BoardWorkspaceProps {
 }
 
 export default function BoardWorkspace({ boardId }: BoardWorkspaceProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const taskId = searchParams.get("task") ?? undefined;
   const switchBoard = useBoardStore((s) => s.switchBoard);
@@ -27,12 +28,12 @@ export default function BoardWorkspace({ boardId }: BoardWorkspaceProps) {
   const columns = useBoardStore((s) => s.columns);
   const activeView = useBoardStore((s) => s.activeView);
   const pushError = useBoardStore((s) => s.pushError);
+  const accessRevoked = useBoardStore((s) => s.revokedBoardId === boardId);
 
   const [initializing, setInitializing] = useState(
     () => useBoardStore.getState().boardId !== boardId
   );
   const [error, setError] = useState<string | null>(null);
-  const socketInitialized = useRef(false);
 
   useEffect(() => {
     const saved = localStorage.getItem("flowboard-dark");
@@ -45,6 +46,15 @@ export default function BoardWorkspace({ boardId }: BoardWorkspaceProps) {
       setActiveView(savedView);
     }
   }, [setActiveView]);
+
+  useEffect(() => initSocket(), [initSocket]);
+
+  useEffect(() => {
+    if (!accessRevoked) return;
+    // Forget it before leaving: the user may be invited again later.
+    useBoardStore.setState({ revokedBoardId: null });
+    router.replace("/");
+  }, [accessRevoked, router]);
 
   useEffect(() => {
     let cancelled = false;
@@ -60,11 +70,6 @@ export default function BoardWorkspace({ boardId }: BoardWorkspaceProps) {
       setInitializing(true);
       try {
         await switchBoard(boardId);
-
-        if (!socketInitialized.current) {
-          initSocket();
-          socketInitialized.current = true;
-        }
 
         try {
           localStorage.setItem("flowboard-last-board", boardId);
@@ -87,7 +92,7 @@ export default function BoardWorkspace({ boardId }: BoardWorkspaceProps) {
     return () => {
       cancelled = true;
     };
-  }, [boardId, switchBoard, initSocket, pushError]);
+  }, [boardId, switchBoard, pushError]);
 
   if (initializing) {
     return (

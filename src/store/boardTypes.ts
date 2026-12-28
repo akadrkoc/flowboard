@@ -59,7 +59,16 @@ export interface BoardState {
   filterAssignee: string | null;
   lastDeletedCard: (Card & { columnId: string }) | null;
   loadBoard: (boardId: string) => Promise<void>;
-  initSocket: () => void;
+  /** Reloads the open board in the background, without a loading state. */
+  refreshBoard: () => Promise<void>;
+  /** Goes up with every refresh, so open panels can reload their own data. */
+  refreshCount: number;
+  /** Starts listening to live events. Returns a function that stops it. */
+  initSocket: () => () => void;
+  /** Clears a board the user was removed from. */
+  closeRevokedBoard: () => void;
+  /** Set when the open board was closed that way, until the page has left it. */
+  revokedBoardId: string | null;
   moveCardLocal: (cardId: string, toColumnId: string, newIndex: number) => void;
   moveCard: (cardId: string, toColumnId: string, newIndex: number) => void;
   addCard: (

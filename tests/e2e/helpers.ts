@@ -50,13 +50,19 @@ export const cards = (page: Page, columnName: string): Locator =>
   column(page, columnName).getByRole("button", { name: /^Open card: / });
 
 /** Card titles of a column from top to bottom. */
-export async function expectCards(page: Page, columnName: string, titles: string[]) {
+export async function expectCards(
+  page: Page,
+  columnName: string,
+  titles: string[],
+  options?: { timeout: number }
+) {
   const labels = titles.map((title) => `Open card: ${title}`);
   await expect
     .poll(() =>
       cards(page, columnName).evaluateAll((elements) =>
         elements.map((element) => element.getAttribute("aria-label"))
-      )
+      ),
+      options
     )
     .toEqual(labels);
 }

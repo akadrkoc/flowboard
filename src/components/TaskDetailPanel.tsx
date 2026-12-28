@@ -43,6 +43,7 @@ export default function TaskDetailPanel({
   const subtasks = useMemo(() => rawSubtasks ?? [], [rawSubtasks]);
   const loadActivityFeed = useBoardStore((s) => s.loadActivityFeed);
   const loadSubtasks = useBoardStore((s) => s.loadSubtasks);
+  const refreshCount = useBoardStore((s) => s.refreshCount);
   const members = useBoardStore((s) => s.members);
   const loadMembers = useBoardStore((s) => s.loadMembers);
   const { data: session } = useSession();
@@ -121,7 +122,8 @@ export default function TaskDetailPanel({
     return () => {
       ignore = true;
     };
-  }, [canLoadFeed, taskId, loadActivityFeed, loadSubtasks]);
+    // refreshCount: load again after the board was refreshed.
+  }, [canLoadFeed, taskId, loadActivityFeed, loadSubtasks, refreshCount]);
 
   const availableLabels = useAvailableLabels(columns, labels);
   const assigneeOptions = useAssigneeOptions(members, session);
