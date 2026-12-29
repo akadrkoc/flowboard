@@ -81,10 +81,15 @@ export default function KanbanCard({ card, isDraggingOverlay }: KanbanCardProps)
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (isDragging || isDraggingOverlay) return;
-    if (e.key === "Enter" || e.key === " ") {
+    if (e.key === "Enter" || (selectMode && e.key === " ")) {
       e.preventDefault();
+      // A click after a drag is ignored, a key press is not.
+      didDrag.current = false;
       openCard();
+      return;
     }
+    // Space starts sorting with the keyboard.
+    listeners?.onKeyDown?.(e);
   };
 
   return (

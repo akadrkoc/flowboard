@@ -104,7 +104,8 @@ export default function CalendarView() {
     e.preventDefault();
     const cardId = e.dataTransfer.getData("text/card-id");
     if (!cardId) return;
-    updateCard(cardId, { dueDate: toDateKey(date) });
+    // The store reports a failure and restores the card.
+    updateCard(cardId, { dueDate: toDateKey(date) }).catch(() => {});
   };
 
   return (

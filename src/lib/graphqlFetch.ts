@@ -1,6 +1,17 @@
 import { getConnectedSocketId } from "@/lib/socket";
 import { SOCKET_ID_HEADER } from "@/types/realtime";
 
+/** An error the API answered with, as opposed to a failed connection. */
+export class GraphQLRequestError extends Error {
+  constructor(
+    message: string,
+    /** Such as "FORBIDDEN" or "NOT_FOUND". */
+    readonly code?: string
+  ) {
+    super(message);
+  }
+}
+
 let pendingMutations = 0;
 
 /** True while a change is on its way to the server. */
@@ -29,7 +40,8 @@ export async function graphqlFetch<T = unknown>(
     const json = await res.json();
 
     if (json.errors) {
-      throw new Error(json.errors[0].message);
+      const [{ message, extensions }] = json.errors;
+      throw new GraphQLRequestError(message, extensions?.code);
     }
 
     return json.data;

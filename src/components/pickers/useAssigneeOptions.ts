@@ -11,6 +11,7 @@ export function useAssigneeOptions(
   const currentUser = session?.user;
   const currentUserEmail = currentUser?.email ?? null;
   const currentUserName = currentUser?.name ?? null;
+  const currentUserId = (currentUser as { id?: string } | undefined)?.id ?? "";
 
   const currentMember = useMemo(() => {
     if (!currentUserEmail) return null;
@@ -43,12 +44,12 @@ export function useAssigneeOptions(
       });
     } else if (currentUserName || currentUserEmail) {
       list.push({
-        id: "",
+        id: currentUserId,
         name: currentUserName ? `${currentUserName} (you)` : "You",
         email: currentUserEmail ?? undefined,
         image: currentUser?.image ?? undefined,
         initials: initialsOf(currentUserName),
-        color: "bg-violet-500",
+        color: colorForId(currentUserId),
       });
     }
 
@@ -70,6 +71,7 @@ export function useAssigneeOptions(
     currentMember,
     currentUser?.image,
     currentUserEmail,
+    currentUserId,
     currentUserName,
   ]);
 }

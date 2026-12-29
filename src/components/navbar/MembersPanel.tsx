@@ -3,6 +3,8 @@
 import { useState, useEffect } from "react";
 import { UserPlus, X } from "lucide-react";
 import { useBoardStore } from "@/store/boardStore";
+import { useCurrentUserId } from "@/hooks/useCurrentUserId";
+import { useIsBoardOwner } from "@/hooks/useIsBoardOwner";
 import { useClickOutside } from "@/hooks/useClickOutside";
 
 export default function MembersPanel() {
@@ -10,6 +12,9 @@ export default function MembersPanel() {
   const loadMembers = useBoardStore((s) => s.loadMembers);
   const inviteMember = useBoardStore((s) => s.inviteMember);
   const removeMember = useBoardStore((s) => s.removeMember);
+  const boardOwnerId = useBoardStore((s) => s.boardOwnerId);
+  const currentUserId = useCurrentUserId();
+  const isOwner = useIsBoardOwner();
 
   const [open, setOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -32,6 +37,22 @@ export default function MembersPanel() {
           ? err.message
           : "Unable to invite user"
       );
+    }
+  };
+
+  const handleRemove = (id: string, name: string) => {
+    if (window.confirm(`Remove ${name} from this board?`)) removeMember(id);
+  };
+
+  const handleLeave = async (id: string) => {
+    if (!window.confirm("Leave this board? Only the owner can invite you again.")) {
+      return;
+    }
+    const { boardId } = useBoardStore.getState();
+    const left = await removeMember(id);
+    // Usually a live event has closed the board already.
+    if (left && useBoardStore.getState().boardId === boardId) {
+      useBoardStore.getState().closeRevokedBoard();
     }
   };
 
@@ -112,36 +133,52 @@ export default function MembersPanel() {
                   </p>
                   <p className="text-[10px] text-gray-400 truncate">{m.email}</p>
                 </div>
-                <button
-                  onClick={() => removeMember(m.id)}
-                  className="text-gray-400 hover:text-red-500 transition-colors"
-                >
-                  <X className="w-3 h-3" />
-                </button>
+                {isOwner && m.id !== boardOwnerId && (
+                  <button
+                    onClick={() => handleRemove(m.id, m.name)}
+                    aria-label={`Remove ${m.name}`}
+                    className="text-gray-400 hover:text-red-500 transition-colors"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                {!isOwner && m.id === currentUserId && (
+                  <button
+                    onClick={() => handleLeave(m.id)}
+                    aria-label="Leave board"
+                    className="text-[11px] font-medium text-gray-400 hover:text-red-500 transition-colors"
+                  >
+                    Leave
+                  </button>
+                )}
               </div>
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
-            <input
-              value={inviteEmail}
-              onChange={(e) => {
-                setInviteEmail(e.target.value);
-                setInviteError("");
-              }}
-              onKeyDown={(e) => e.key === "Enter" && handleInvite()}
-              placeholder="Invite by email..."
-              className="flex-1 rounded-md border border-[#ead7c3] dark:border-white/[0.08] bg-[#dce0d9] dark:bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-gray-800 dark:text-gray-100 outline-none focus:border-violet-400 transition-colors"
-            />
-            <button
-              onClick={handleInvite}
-              className="px-2.5 py-1.5 rounded-md bg-violet-600 hover:bg-violet-500 text-[11px] font-medium text-white transition-colors"
-            >
-              Invite
-            </button>
-          </div>
-          {inviteError && (
-            <p className="text-[10px] text-red-500 mt-1">{inviteError}</p>
+          {isOwner && (
+            <>
+              <div className="flex items-center gap-2">
+                <input
+                  value={inviteEmail}
+                  onChange={(e) => {
+                    setInviteEmail(e.target.value);
+                    setInviteError("");
+                  }}
+                  onKeyDown={(e) => e.key === "Enter" && handleInvite()}
+                  placeholder="Invite by email..."
+                  className="flex-1 rounded-md border border-[#ead7c3] dark:border-white/[0.08] bg-[#dce0d9] dark:bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-gray-800 dark:text-gray-100 outline-none focus:border-violet-400 transition-colors"
+                />
+                <button
+                  onClick={handleInvite}
+                  className="px-2.5 py-1.5 rounded-md bg-violet-600 hover:bg-violet-500 text-[11px] font-medium text-white transition-colors"
+                >
+                  Invite
+                </button>
+              </div>
+              {inviteError && (
+                <p className="text-[10px] text-red-500 mt-1">{inviteError}</p>
+              )}
+            </>
           )}
         </div>
       )}

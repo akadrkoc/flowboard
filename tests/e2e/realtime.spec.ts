@@ -70,17 +70,16 @@ test("comments and subtasks appear in an open task", async ({ browser }) => {
 });
 
 test("a removed member is sent away and gets no more changes", async ({ browser }) => {
-  const { owner, member, memberAccount } = await openSharedBoard(browser);
+  const { owner, member } = await openSharedBoard(browser);
   const boardUrl = owner.url();
   await addCard(owner, "To Do", "Before");
   await expectCards(member, "To Do", ["Before"]);
 
   await owner.getByRole("button", { name: "Manage board members" }).click();
-  // The remove button has no accessible name yet; it follows the member's details.
-  const removeButton = owner
-    .getByText(memberAccount.email)
-    .locator("xpath=../following-sibling::button");
-  await afterMutation(owner, "removeMember", () => removeButton.click());
+  owner.once("dialog", (dialog) => dialog.accept());
+  await afterMutation(owner, "removeMember", () =>
+    owner.getByRole("button", { name: "Remove Berk" }).click()
+  );
 
   // Back on their own, empty board.
   await expect(member).not.toHaveURL(boardUrl);

@@ -57,7 +57,9 @@ export interface BoardState {
   filterPriority: string | null;
   filterLabel: string | null;
   filterAssignee: string | null;
-  lastDeletedCard: (Card & { columnId: string }) | null;
+  /** The cards of the last delete, which "Undo" brings back. */
+  lastDeletedCards: Card[];
+  /** Rejects when the board cannot be loaded. */
   loadBoard: (boardId: string) => Promise<void>;
   /** Reloads the open board in the background, without a loading state. */
   refreshBoard: () => Promise<void>;
@@ -70,6 +72,8 @@ export interface BoardState {
   /** Set when the open board was closed that way, until the page has left it. */
   revokedBoardId: string | null;
   moveCardLocal: (cardId: string, toColumnId: string, newIndex: number) => void;
+  /** Undoes moveCardLocal: puts a card back as it was before a drag. */
+  returnCardLocal: (card: Card, index: number) => void;
   moveCard: (cardId: string, toColumnId: string, newIndex: number) => void;
   addCard: (
     columnId: string,
@@ -102,7 +106,8 @@ export interface BoardState {
   members: BoardMember[];
   loadMembers: () => Promise<void>;
   inviteMember: (email: string) => Promise<void>;
-  removeMember: (userId: string) => void;
+  /** Resolves to whether the server accepted it. */
+  removeMember: (userId: string) => Promise<boolean>;
   activeSprint: SprintInfo | null;
   sprints: SprintInfo[];
   loadSprints: () => Promise<void>;

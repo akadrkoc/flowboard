@@ -108,21 +108,10 @@ export const DELETE_CARD_MUTATION = `
   }
 `;
 
-export const RESTORE_CARD_MUTATION = `
-  mutation RestoreCard($cardId: ID!) {
-    restoreCard(cardId: $cardId) {
+export const RESTORE_CARDS_MUTATION = `
+  mutation RestoreCards($cardIds: [ID!]!) {
+    restoreCards(cardIds: $cardIds) {
       id
-      title
-      description
-      labels
-      priority
-      dueDate
-      storyPoints
-      assigneeId
-      assigneeInitials
-      assigneeColor
-      columnId
-      order
     }
   }
 `;

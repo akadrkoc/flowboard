@@ -7,6 +7,9 @@ const config: Config = {
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
+    // Column and avatar colors are defined here, outside of the components.
+    "./src/lib/**/*.ts",
+    "./src/graphql/**/*.ts",
   ],
   theme: {
     extend: {

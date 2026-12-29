@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import {
   DndContext,
   DragOverlay,
   closestCenter,
   pointerWithin,
   rectIntersection,
+  KeyboardCode,
   KeyboardSensor,
   PointerSensor,
   useSensor,
@@ -15,6 +16,7 @@ import {
   type DragEndEvent,
   type DragOverEvent,
   type CollisionDetection,
+  type UniqueIdentifier,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useBoardStore } from "@/store/boardStore";
@@ -23,15 +25,18 @@ import KanbanColumn from "./KanbanColumn";
 import AddColumnHeader from "./AddColumnHeader";
 import KanbanCard from "./KanbanCard";
 import FilterEmptyBanner from "./views/FilterEmptyBanner";
-import type { Card } from "@/types/board";
+import type { Card, Column } from "@/types/board";
 
 export default function Board() {
   const columns = useBoardStore((s) => s.columns);
   const moveCard = useBoardStore((s) => s.moveCard);
+  const returnCardLocal = useBoardStore((s) => s.returnCardLocal);
   const moveCardLocal = useBoardStore((s) => s.moveCardLocal);
   const { filteredColumns, hasActiveFilters, totalFilteredCards } =
     useFilteredColumns();
   const [activeCard, setActiveCard] = useState<Card | null>(null);
+  /** The dragged card as it was before the drag, and its place in its column. */
+  const dragOrigin = useRef<{ card: Card; index: number } | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -39,15 +44,43 @@ export default function Board() {
     }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
+      // Enter opens a card, so only the space bar starts a drag.
+      keyboardCodes: {
+        start: [KeyboardCode.Space],
+        cancel: [KeyboardCode.Esc],
+        end: [KeyboardCode.Space, KeyboardCode.Enter],
+      },
     })
   );
 
   const collisionDetection: CollisionDetection = useCallback((args) => {
-    const pointerCollisions = pointerWithin(args);
-    if (pointerCollisions.length > 0) return pointerCollisions;
-    const rectCollisions = rectIntersection(args);
-    if (rectCollisions.length > 0) return rectCollisions;
-    return closestCenter(args);
+    // Without a pointer the card is moved with the keyboard.
+    if (!args.pointerCoordinates) return closestCenter(args);
+
+    const collisions = pointerWithin(args);
+    if (collisions.length === 0) return rectIntersection(args);
+
+    const isCard = (id: UniqueIdentifier) =>
+      args.droppableContainers.find((c) => c.id === id)?.data.current?.type === "card";
+    if (collisions.some(({ id }) => isCard(id))) {
+      return collisions.filter(({ id }) => isCard(id));
+    }
+
+    // Over a column but between two of its cards: use the nearest card. Below
+    // the last one, the column itself is the target, which means its end.
+    const { y } = args.pointerCoordinates;
+    const column = collisions[0].data?.droppableContainer.data.current?.column as
+      | Column
+      | undefined;
+    const cardIds = new Set<UniqueIdentifier>(column?.cards.map((c) => c.id));
+    const cards = args.droppableContainers.filter(({ id }) => cardIds.has(id));
+    const isAboveACard = cards.some(({ id }) => {
+      const rect = args.droppableRects.get(id);
+      return rect && y < rect.bottom;
+    });
+    return isAboveACard
+      ? closestCenter({ ...args, droppableContainers: cards })
+      : collisions;
   }, []);
 
   const findColumnByCardId = useCallback(
@@ -62,7 +95,9 @@ export default function Board() {
       const { active } = event;
       const col = findColumnByCardId(active.id as string);
       const card = col?.cards.find((c) => c.id === active.id);
-      if (card) setActiveCard(card);
+      if (!col || !card) return;
+      setActiveCard(card);
+      dragOrigin.current = { card, index: col.cards.indexOf(card) };
     },
     [findColumnByCardId]
   );
@@ -89,23 +124,35 @@ export default function Board() {
     [columns, findColumnByCardId, moveCardLocal]
   );
 
+  /** Takes back what handleDragOver has shown so far. */
+  const returnToOrigin = useCallback(() => {
+    const origin = dragOrigin.current;
+    dragOrigin.current = null;
+    setActiveCard(null);
+    if (origin) returnCardLocal(origin.card, origin.index);
+  }, [returnCardLocal]);
+
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
       const { active, over } = event;
-      setActiveCard(null);
+      const origin = dragOrigin.current;
 
-      if (!over) return;
+      // handleDragOver has already moved the card to the column under it. All
+      // indexes count the full column, including cards hidden by a filter.
+      const column = findColumnByCardId(active.id as string);
+      const overIndex = column?.cards.findIndex((c) => c.id === over?.id) ?? -1;
+      const isOverColumn = over?.id === column?.id;
 
-      const activeId = active.id as string;
-      const currentCol = findColumnByCardId(activeId);
-      if (!currentCol) return;
+      returnToOrigin();
+      if (!origin || !column || (overIndex < 0 && !isOverColumn)) return;
 
-      const currentIdx = currentCol.cards.findIndex((c) => c.id === activeId);
-      if (currentIdx < 0) return;
+      const isSameColumn = column.id === origin.card.columnId;
+      const newIndex = isOverColumn ? column.cards.length - 1 : overIndex;
+      if (isSameColumn && newIndex === origin.index) return;
 
-      moveCard(activeId, currentCol.id, currentIdx);
+      moveCard(origin.card.id, column.id, newIndex);
     },
-    [findColumnByCardId, moveCard]
+    [findColumnByCardId, returnToOrigin, moveCard]
   );
 
   return (
@@ -115,6 +162,7 @@ export default function Board() {
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
+      onDragCancel={returnToOrigin}
     >
       <div className="flex-1 min-h-0 overflow-y-auto md:overflow-x-auto md:overflow-y-hidden">
         <FilterEmptyBanner
