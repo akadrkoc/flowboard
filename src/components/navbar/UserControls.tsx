@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Moon, Sun, LogOut, ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { Moon, Sun, LogOut, ChevronDown, Settings } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 import { useBoardStore } from "@/store/boardStore";
 import { useClickOutside } from "@/hooks/useClickOutside";
@@ -93,6 +94,13 @@ export default function UserControls() {
             )}
             {darkMode ? "Light mode" : "Dark mode"}
           </button>
+          <Link
+            href="/settings"
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-foreground hover:bg-muted transition-colors"
+          >
+            <Settings className="w-4 h-4 text-muted-foreground" />
+            Settings
+          </Link>
           <button
             type="button"
             onClick={() => signOut({ callbackUrl: "/login" })}

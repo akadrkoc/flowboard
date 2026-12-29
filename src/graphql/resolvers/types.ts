@@ -1,3 +1,5 @@
+import { Board } from "@/models/Board";
+import { User } from "@/models/User";
 import { Column } from "@/models/Column";
 import { Card } from "@/models/Card";
 import type { GraphQLContext } from "@/app/api/graphql/route";
@@ -60,6 +62,16 @@ export const typeResolvers = {
 
   User: {
     id: (parent: { _id: string }) => parent._id.toString(),
+  },
+
+  Invitation: {
+    id: (parent: { _id: string }) => parent._id.toString(),
+    expiresAt: (parent: { expiresAt: Date }) => parent.expiresAt.toISOString(),
+    // Only the board owner and the invited person ever get an invitation.
+    boardName: async (parent: { boardId: string }) =>
+      (await Board.findById(parent.boardId).lean())?.name ?? "Deleted board",
+    invitedByName: async (parent: { invitedBy: string }) =>
+      (await User.findById(parent.invitedBy).lean())?.name ?? "Deleted user",
   },
 
   Sprint: {

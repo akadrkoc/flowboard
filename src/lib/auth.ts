@@ -2,6 +2,8 @@ import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { connectDB } from "@/lib/mongodb";
 import { User } from "@/models/User";
+import { AUDIT_ACTIONS, logSecurityEvent } from "@/graphql/securityAudit";
+import { isSessionCurrent } from "@/lib/sessionVersion";
 import { CLIENT_IP_HEADER, readClientIp } from "@/lib/clientIp";
 import {
   MAX_EMAIL_LENGTH,
@@ -73,6 +75,10 @@ export const authOptions: NextAuthOptions = {
 
           // Runs bcrypt even without a user, so timing does not reveal accounts.
           const valid = await verifyPassword(password, user?.passwordHash);
+          await logSecurityEvent({
+            actorId: user?._id.toString(),
+            action: valid ? AUDIT_ACTIONS.LOGIN : AUDIT_ACTIONS.LOGIN_FAILED,
+          });
           if (!user || !valid) return null;
 
           resetRateLimit(accountKey);
@@ -82,6 +88,7 @@ export const authOptions: NextAuthOptions = {
             email: user.email,
             name: user.name,
             image: user.image ?? undefined,
+            sessionVersion: user.sessionVersion ?? 0,
           };
         } catch (err) {
           console.error("[auth] authorize failed:", err);
@@ -104,19 +111,21 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       if (user?.id) {
         token.userId = user.id;
+        token.sessionVersion = (user as { sessionVersion?: number }).sessionVersion;
         return token;
       }
 
       if (token.userId) {
         try {
-          await connectDB();
-          const dbUser = await User.findById(token.userId as string).lean();
-          if (!dbUser) {
+          delete token.unverified;
+          if (!(await isSessionCurrent(token.userId as string, token.sessionVersion))) {
             delete token.userId;
           }
         } catch (err) {
-          console.error("[auth] jwt callback failed:", err);
-          delete token.userId;
+          // The database is unreachable. What is returned here can end up in the
+          // cookie, so keep the user: the next request checks again.
+          console.error("[auth] Could not check a session:", err);
+          token.unverified = true;
         }
       }
 
@@ -124,6 +133,9 @@ export const authOptions: NextAuthOptions = {
     },
 
     async session({ session, token }) {
+      if (token.unverified) {
+        return Object.assign(session, { unverified: true });
+      }
       if (session.user && token.userId) {
         (session.user as Record<string, unknown>).id = token.userId;
       }

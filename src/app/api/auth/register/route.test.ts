@@ -4,6 +4,7 @@ import { CLIENT_IP_HEADER } from "@/lib/clientIp";
 const { create, findOne } = vi.hoisted(() => ({ create: vi.fn(), findOne: vi.fn() }));
 vi.mock("@/lib/mongodb", () => ({ connectDB: vi.fn() }));
 vi.mock("@/models/User", () => ({ User: { create, findOne } }));
+vi.mock("@/graphql/securityAudit", () => ({ logSecurityEvent: vi.fn(), AUDIT_ACTIONS: {} }));
 vi.mock("bcryptjs", () => ({
   default: { hash: vi.fn(async () => "hash"), compare: vi.fn() },
 }));
@@ -34,7 +35,7 @@ function register(headers: Record<string, string> = {}) {
 describe("POST /api/auth/register", () => {
   beforeEach(() => {
     vi.stubEnv("NEXTAUTH_URL", "http://localhost:3000");
-    create.mockReset().mockResolvedValue({});
+    create.mockReset().mockResolvedValue({ _id: "u1" });
     findOne.mockReset().mockReturnValue({ lean: async () => null });
   });
 

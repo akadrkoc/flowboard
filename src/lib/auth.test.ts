@@ -14,6 +14,10 @@ const findOne = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/mongodb", () => ({ connectDB: vi.fn() }));
 vi.mock("@/models/User", () => ({ User: { findOne } }));
 
+vi.mock("@/graphql/securityAudit", () => ({ logSecurityEvent: vi.fn(), AUDIT_ACTIONS: {} }));
+const isSessionCurrent = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/sessionVersion", () => ({ isSessionCurrent }));
+
 import { authOptions } from "./auth";
 
 const PASSWORD = "the-right-password";
@@ -102,5 +106,39 @@ describe("login", () => {
   it("still accepts existing passwords longer than 72 bytes", async () => {
     compare.mockResolvedValue(true as never);
     expect(await login("long@example.com", "x".repeat(100), "192.0.2.7")).toBeTruthy();
+  });
+});
+
+describe("session check", () => {
+  const { jwt, session } = authOptions.callbacks!;
+  /** One request: checks the token and builds the session from it. */
+  async function check(token: Record<string, unknown>) {
+    const checked = await jwt!({ token } as never);
+    const result = await session!({
+      session: { user: { name: "Ada" } },
+      token: checked,
+    } as never);
+    return { token: checked, session: result as { user: { id?: string }; unverified?: boolean } };
+  }
+
+  it("ends a session with an outdated version", async () => {
+    isSessionCurrent.mockResolvedValue(false);
+    const { token, session } = await check({ userId: "u1", sessionVersion: 0 });
+    expect(token.userId).toBeUndefined();
+    expect(session.user.id).toBeUndefined();
+  });
+
+  it("rejects requests while the database is down, but keeps the session", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    isSessionCurrent.mockRejectedValueOnce(new Error("Database down"));
+    const failed = await check({ userId: "u1", sessionVersion: 3 });
+    expect(failed.session.user.id).toBeUndefined();
+    expect(failed.session.unverified).toBe(true);
+
+    isSessionCurrent.mockResolvedValue(true);
+    const recovered = await check(failed.token);
+    expect(recovered.session.user.id).toBe("u1");
+    expect(recovered.session.unverified).toBeUndefined();
+    expect(isSessionCurrent).toHaveBeenLastCalledWith("u1", 3);
   });
 });

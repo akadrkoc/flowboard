@@ -31,7 +31,9 @@ export interface BoardEvents {
   "subtasks-changed": { boardId: string; cardId: string };
   "sprints-changed": { boardId: string };
   "members-changed": { boardId: string };
-  /** Sent only to the tabs of the user who lost access. */
+  /** The name, the owner or many cards at once. */
+  "board-changed": { boardId: string };
+  /** Sent to the tabs of a user who lost access, or to all when it is deleted. */
   "board-access-revoked": { boardId: string };
 }
 
@@ -52,15 +54,20 @@ export interface ClientToServerEvents {
 
 export interface SocketData {
   userId: string;
+  sessionVersion?: number;
   /** When the session ends, in milliseconds since the epoch. */
   expiresAt: number;
 }
 
 /**
- * Connection errors starting with this are temporary, so the browser tries
- * again later. After any other rejection it gives up.
+ * These connection errors are temporary, so the browser tries again later. Any
+ * other rejection means that the session is no longer valid.
  */
 export const RETRYABLE_ERROR_PREFIX = "Too many";
+export const SERVER_UNAVAILABLE_ERROR = "Temporarily unavailable";
+
+export const isRetryableConnectionError = (message: string): boolean =>
+  message.startsWith(RETRYABLE_ERROR_PREFIX) || message === SERVER_UNAVAILABLE_ERROR;
 
 /** Tells the API which tab made a change, so that tab gets no event about it. */
 export const SOCKET_ID_HEADER = "x-socket-id";

@@ -65,6 +65,7 @@ describe("live updates from the compiled server", () => {
     await owner.client.graphql(
       `mutation { inviteMember(boardId: "${boardId}", email: "${member.email}") { id } }`
     );
+    await member.client.acceptInvitation();
     return { owner, member, boardId, columnId };
   }
 
@@ -164,6 +165,13 @@ describe("live updates from the compiled server", () => {
     }
   });
 
+  it("closes a deleted board in every tab", async () => {
+    const { owner, member, boardId } = await createBoard();
+    const tabs = [await openTab(owner, boardId), await openTab(member, boardId)];
+    await owner.client.graphql(`mutation { deleteBoard(boardId: "${boardId}") }`);
+    for (const tab of tabs) await expect.poll(tab.names).toEqual(["board-access-revoked"]);
+  });
+
   it("announces subtask, sprint and membership changes", async () => {
     const { owner, member, boardId, columnId } = await createBoard();
     const guest = await signUp("guest");
@@ -181,6 +189,8 @@ describe("live updates from the compiled server", () => {
     );
     await run(`completeSprint(sprintId: "${sprint.id}") { id }`);
     await run(`inviteMember(boardId: "${boardId}", email: "${guest.email}") { id }`);
+    await guest.client.acceptInvitation();
+    await run(`renameBoard(boardId: "${boardId}", name: "New") { id }`);
 
     await expect
       .poll(tab.names)
@@ -188,6 +198,7 @@ describe("live updates from the compiled server", () => {
         ...Array(4).fill("subtasks-changed"),
         ...Array(2).fill("sprints-changed"),
         "members-changed",
+        "board-changed",
       ]);
     expect(tab.events[0].data).toEqual({ boardId, cardId });
   });

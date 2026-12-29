@@ -8,6 +8,8 @@ interface LogActivityParams {
   actorId?: string;
   actorName?: string;
   actorImage?: string;
+  /** The person named in the text, if any. */
+  assigneeId?: string;
 }
 
 /** Adds to a card's history; a failure is logged but does not fail the mutation. */
@@ -31,6 +33,7 @@ export async function logActivity(params: LogActivityParams): Promise<void> {
       actorName,
       actorImage,
       text: params.text,
+      assigneeId: params.assigneeId,
     });
   } catch (err) {
     console.error("[Activity] Failed to write entry:", err);

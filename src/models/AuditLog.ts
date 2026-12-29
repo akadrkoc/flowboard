@@ -1,8 +1,10 @@
 import mongoose, { Schema, type Document, type Types } from "mongoose";
 
 export interface IAuditLog extends Document {
-  boardId: Types.ObjectId;
-  actorId: Types.ObjectId;
+  /** Missing for account events. */
+  boardId?: Types.ObjectId;
+  /** Missing for a failed login to an account that does not exist. */
+  actorId?: Types.ObjectId;
   action: string;
   targetType?: string;
   targetId?: string;
@@ -11,8 +13,8 @@ export interface IAuditLog extends Document {
 
 const AuditLogSchema = new Schema<IAuditLog>(
   {
-    boardId: { type: Schema.Types.ObjectId, ref: "Board", required: true },
-    actorId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    boardId: { type: Schema.Types.ObjectId, ref: "Board" },
+    actorId: { type: Schema.Types.ObjectId, ref: "User" },
     action: { type: String, required: true },
     targetType: { type: String },
     targetId: { type: String },

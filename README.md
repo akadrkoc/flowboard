@@ -125,6 +125,7 @@ Measure again if you add or remove a CDN or proxy. `npm run dev:next` bypasses `
 | Cards, comments, subtasks | Yes | Yes |
 | Add/rename/delete columns | Yes | No |
 | Invite/remove members | Yes | Self-remove only |
+| Rename/transfer/delete the board | Yes | No |
 | Create/complete sprints | Yes | No |
 
 ## Project Structure
@@ -145,7 +146,7 @@ src/
     typeDefs.ts              # GraphQL schema
     resolvers.ts             # Query and mutation resolvers
     auth.ts                  # Auth helpers and input validation
-  models/                    # Mongoose schemas (Board, Column, Card, User, Sprint, Comment)
+  models/                    # Mongoose schemas (Board, Column, Card, User, Sprint, Comment, Invitation)
   store/
     boardStore.ts            # Zustand store with optimistic updates
   lib/
@@ -162,7 +163,7 @@ Login allows 50 attempts per IP and 10 failures per IP and email every 15 minute
 
 Response headers include Content-Security-Policy, HSTS, and related hardening headers. JWT sessions expire after `SESSION_MAX_AGE_SECONDS` (default 7 days) and are re-validated against the database on each request.
 
-Board structure changes (columns, sprints, membership) are restricted to the board owner. Sensitive owner actions are recorded in the `AuditLog` collection. See [Tests](#tests) for the regression checks.
+Board structure changes (columns, sprints, membership) are restricted to the board owner. Sensitive owner actions and account events are recorded in the `AuditLog` collection. [SECURITY.md](SECURITY.md) explains sessions and invitations and lists the known limits. See [Tests](#tests) for the regression checks.
 
 ## License
 

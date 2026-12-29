@@ -99,7 +99,7 @@ export default function TaskDetailPanel({
   }, [canLoadFeed, taskId, loadActivityFeed, loadSubtasks, refreshCount]);
 
   const availableLabels = useAvailableLabels(columns, card?.labels ?? []);
-  const assigneeOptions = useAssigneeOptions(members, session);
+  const assigneeOptions = useAssigneeOptions(members, session, card ?? undefined);
 
   if (!card) return null;
 
@@ -262,6 +262,7 @@ export default function TaskDetailPanel({
                 options={assigneeOptions}
                 assigneeId={assigneeId}
                 onAssigneeIdChange={(id) => {
+                  if (id === assigneeId) return;
                   if (id === "unassigned") {
                     save({
                       assigneeId: null,

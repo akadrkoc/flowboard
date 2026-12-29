@@ -1,3 +1,4 @@
+import { goToLogin } from "@/lib/goToLogin";
 import { getConnectedSocketId } from "@/lib/socket";
 import { SOCKET_ID_HEADER } from "@/types/realtime";
 
@@ -41,6 +42,10 @@ export async function graphqlFetch<T = unknown>(
 
     if (json.errors) {
       const [{ message, extensions }] = json.errors;
+      // The session has ended, for example from another device.
+      if (extensions?.code === "UNAUTHENTICATED" && typeof window !== "undefined") {
+        goToLogin();
+      }
       throw new GraphQLRequestError(message, extensions?.code);
     }
 

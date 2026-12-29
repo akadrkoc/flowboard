@@ -86,6 +86,25 @@ export async function afterMutation(
   expect((await (await response).json()).errors).toBeUndefined();
 }
 
+/** The owner invites someone through the members panel. */
+export async function invite(owner: Page, email: string): Promise<void> {
+  await owner.getByRole("button", { name: "Manage board members" }).click();
+  await owner.getByPlaceholder(/email/i).fill(email);
+  await afterMutation(owner, "inviteMember", () =>
+    owner.getByPlaceholder(/email/i).press("Enter")
+  );
+  await owner.getByRole("button", { name: "Close members panel" }).click();
+}
+
+/** Accepts the only invitation, which opens that board. */
+export async function acceptInvitation(page: Page): Promise<void> {
+  await page.reload();
+  await page.getByRole("button", { name: "Invitations (1)" }).click();
+  await afterMutation(page, "acceptInvitation", () =>
+    page.getByRole("button", { name: "Accept" }).click()
+  );
+}
+
 export async function addCard(page: Page, columnName: string, title: string) {
   const target = column(page, columnName);
   await target.getByRole("button", { name: "Add card" }).click();

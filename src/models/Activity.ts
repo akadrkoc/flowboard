@@ -7,6 +7,8 @@ export interface IActivity extends Document {
   actorName: string;
   actorImage?: string;
   text: string;
+  /** The person named in the text, so the name can be removed later. */
+  assigneeId?: Types.ObjectId;
 }
 
 const ActivitySchema = new Schema<IActivity>(
@@ -17,6 +19,7 @@ const ActivitySchema = new Schema<IActivity>(
     actorName: { type: String, required: true },
     actorImage: { type: String },
     text: { type: String, required: true },
+    assigneeId: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }
 );

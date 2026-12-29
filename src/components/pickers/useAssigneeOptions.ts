@@ -1,12 +1,15 @@
 import { useMemo } from "react";
 import type { Session } from "next-auth";
 import { initialsOf, colorForId, UNASSIGNED_COLOR } from "@/lib/assignee";
+import type { Card } from "@/types/board";
 import type { BoardMember } from "@/store/boardTypes";
 import type { AssigneeOption } from "./types";
 
 export function useAssigneeOptions(
   members: BoardMember[],
-  session: Session | null
+  session: Session | null,
+  /** Keeps the assigned person in the list after they left the board. */
+  assignedCard?: Pick<Card, "assigneeId" | "assigneeInitials" | "assigneeColor">
 ): AssigneeOption[] {
   const currentUser = session?.user;
   const currentUserEmail = currentUser?.email ?? null;
@@ -21,6 +24,10 @@ export function useAssigneeOptions(
       ) ?? null
     );
   }, [members, currentUserEmail]);
+
+  const assignedId = assignedCard?.assigneeId;
+  const assignedInitials = assignedCard?.assigneeInitials;
+  const assignedColor = assignedCard?.assigneeColor;
 
   return useMemo(() => {
     const list: AssigneeOption[] = [
@@ -65,6 +72,15 @@ export function useAssigneeOptions(
       });
     }
 
+    if (assignedId && !list.some((option) => option.id === assignedId)) {
+      list.push({
+        id: assignedId,
+        name: members.length > 0 ? "Former member" : "Loading...",
+        initials: assignedInitials ?? "",
+        color: assignedColor ?? UNASSIGNED_COLOR,
+      });
+    }
+
     return list;
   }, [
     members,
@@ -73,5 +89,8 @@ export function useAssigneeOptions(
     currentUserEmail,
     currentUserId,
     currentUserName,
+    assignedId,
+    assignedInitials,
+    assignedColor,
   ]);
 }

@@ -12,6 +12,7 @@ const PUBLIC_ERROR_CODES = new Set<unknown>([
   "FORBIDDEN",
   "NOT_FOUND",
   "BAD_USER_INPUT",
+  "RATE_LIMITED",
   // Produced by Apollo for malformed requests
   "BAD_REQUEST",
   "GRAPHQL_PARSE_FAILED",
