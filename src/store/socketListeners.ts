@@ -1,18 +1,23 @@
 import type { StoreApi } from "zustand";
 import type { BoardSocket } from "@/lib/socket";
+import { goToLogin } from "@/lib/goToLogin";
+import { graphqlFetch } from "@/lib/graphqlFetch";
 import {
-  RETRYABLE_ERROR_PREFIX,
+  isRetryableConnectionError,
   type BoardEventName,
   type BoardEvents,
   type ServerToClientEvents,
 } from "@/types/realtime";
 import type { BoardState } from "./boardTypes";
+import { CHECK_SESSION_QUERY } from "./queries";
 import { applyCardMove, mergeColumnOnDelete } from "./helpers";
 
 type SetState = StoreApi<BoardState>["setState"];
 type GetState = StoreApi<BoardState>["getState"];
 
 const RETRY_DELAY_MS = 30_000;
+/** Long enough to sign in again after changing the password in another tab. */
+const RECONNECT_DELAY_MS = 2_000;
 
 /**
  * Joins the room of the loaded board, then reloads the board: changes made
@@ -28,6 +33,17 @@ export function joinCurrentBoard(socket: BoardSocket, get: GetState): void {
     // Removed while this tab was offline.
     if (result === "forbidden") get().closeRevokedBoard();
   });
+}
+
+/** Asks the API, because another tab may have renewed the session cookie. */
+async function isSignedIn(): Promise<boolean> {
+  try {
+    const { me } = await graphqlFetch<{ me: { id: string } | null }>(CHECK_SESSION_QUERY);
+    return Boolean(me);
+  } catch (err) {
+    console.error("Could not check the session:", err);
+    return true; // Unknown, so do not send the user away.
+  }
 }
 
 let detachCurrent: (() => void) | null = null;
@@ -56,6 +72,11 @@ export function attachBoardSocketListeners(
     cleanups.push(() => socket.off(event, listener as never));
   }
 
+  function connectLater(delayMs: number) {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => socket.connect(), delayMs);
+  }
+
   const onConnect = () => joinCurrentBoard(socket, get);
 
   const onError = (data: { message?: string }) => {
@@ -65,14 +86,17 @@ export function attachBoardSocketListeners(
   // Socket.io reconnects by itself after a network failure, but not when the
   // server closed or refused the connection.
   const onDisconnect = (reason: string) => {
-    // The session behind this connection ended. Try once with the current
+    // The session behind this connection ended. Try again with the current
     // cookie, which may have been renewed; if not, the server refuses it.
-    if (reason === "io server disconnect") socket.connect();
+    if (reason === "io server disconnect") connectLater(RECONNECT_DELAY_MS);
   };
-  const onConnectError = (err: Error) => {
-    if (socket.active || !err.message.startsWith(RETRYABLE_ERROR_PREFIX)) return;
-    clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => socket.connect(), RETRY_DELAY_MS);
+  const onConnectError = async (err: Error) => {
+    if (socket.active) return; // Socket.io tries again by itself.
+    if (isRetryableConnectionError(err.message) || (await isSignedIn())) {
+      if (detachCurrent === detach) connectLater(RETRY_DELAY_MS);
+    } else {
+      goToLogin();
+    }
   };
 
   socket.on("connect", onConnect);
@@ -193,6 +217,10 @@ export function attachBoardSocketListeners(
   });
   onBoardEvent("sprints-changed", () => get().loadSprints());
   onBoardEvent("members-changed", () => get().loadMembers());
+  onBoardEvent("board-changed", () => {
+    get().refreshBoard();
+    get().loadBoards().catch(() => {}); // The store reports the error.
+  });
 
   onBoardEvent("board-access-revoked", ({ boardId }) => {
     socket.emit("leave-board", boardId);
@@ -200,7 +228,9 @@ export function attachBoardSocketListeners(
     get().closeRevokedBoard();
   });
 
-  // The socket outlives this component, so it may already be connected.
+  // The socket outlives this component, so it may already be connected, or it
+  // was closed by the server while nobody was listening.
+  if (!socket.connected && !socket.active) socket.connect();
   joinCurrentBoard(socket, get);
 
   const detach = () => {

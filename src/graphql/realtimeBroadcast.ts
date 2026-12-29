@@ -191,6 +191,11 @@ export function broadcastSprintsChanged(origin: Origin, boardId: string): void {
   broadcastToBoard("sprints-changed", { boardId }, origin.socketId);
 }
 
+/** After a change to the board itself, such as its name or owner. */
+export function broadcastBoardChanged(origin: Origin, boardId: string): void {
+  broadcastToBoard("board-changed", { boardId }, origin.socketId);
+}
+
 export function broadcastMembersChanged(origin: Origin, boardId: string): void {
   broadcastToBoard("members-changed", { boardId }, origin.socketId);
 }

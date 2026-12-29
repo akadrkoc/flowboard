@@ -51,6 +51,16 @@ export class HttpClient {
     });
   }
 
+  /** Accepts the newest invitation; returns the ID of that board. */
+  async acceptInvitation(): Promise<string> {
+    const { data } = await this.graphql(`{ myInvitations { id } }`);
+    const { id } = data.myInvitations.at(-1);
+    const answer = await this.graphql(
+      `mutation { acceptInvitation(invitationId: "${id}") { id } }`
+    );
+    return answer.data.acceptInvitation.id;
+  }
+
   async graphql(query: string, variables?: Record<string, unknown>) {
     return (await this.postJson("/api/graphql", { query, variables })).json();
   }

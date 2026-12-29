@@ -1,6 +1,11 @@
 import { withAuth } from "next-auth/middleware";
 
-export const proxy = withAuth({});
+export const proxy = withAuth({
+  callbacks: {
+    // The user ID is removed from the cookie once a session was ended.
+    authorized: ({ token }) => Boolean(token?.userId),
+  },
+});
 
 export const config = {
   matcher: [

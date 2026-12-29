@@ -61,6 +61,14 @@ export const typeDefs = `#graphql
     createdAt: String!
   }
 
+  type Invitation {
+    id: ID!
+    email: String!
+    boardName: String!
+    invitedByName: String!
+    expiresAt: String!
+  }
+
   input CardInput {
     title: String
     description: String
@@ -100,6 +108,10 @@ export const typeDefs = `#graphql
     boardMembers(boardId: ID!): [User!]!
     sprints(boardId: ID!): [Sprint!]!
     activeSprint(boardId: ID!): Sprint
+    "Open invitations of a board, for its owner."
+    boardInvitations(boardId: ID!): [Invitation!]!
+    "Open invitations sent to the address of the current user."
+    myInvitations: [Invitation!]!
   }
 
   type Mutation {
@@ -115,7 +127,13 @@ export const typeDefs = `#graphql
     addColumn(boardId: ID!, name: String!): Column!
     renameColumn(columnId: ID!, name: String!): Column!
     deleteColumn(columnId: ID!): Boolean!
-    inviteMember(boardId: ID!, email: String!): Board!
+    renameBoard(boardId: ID!, name: String!): Board!
+    transferBoard(boardId: ID!, userId: ID!): Board!
+    deleteBoard(boardId: ID!): Boolean!
+    inviteMember(boardId: ID!, email: String!): Invitation!
+    cancelInvitation(invitationId: ID!): Boolean!
+    acceptInvitation(invitationId: ID!): Board!
+    declineInvitation(invitationId: ID!): Boolean!
     removeMember(boardId: ID!, userId: ID!): Board!
     addComment(cardId: ID!, text: String!): Comment!
     addSubtask(cardId: ID!, title: String!): Subtask!
@@ -124,5 +142,8 @@ export const typeDefs = `#graphql
     deleteSubtask(subtaskId: ID!): Boolean!
     createSprint(boardId: ID!, name: String!, startDate: String!, endDate: String!): Sprint!
     completeSprint(sprintId: ID!): Sprint!
+    changePassword(currentPassword: String!, newPassword: String!): Boolean!
+    signOutEverywhere: Boolean!
+    deleteAccount(password: String!): Boolean!
   }
 `;

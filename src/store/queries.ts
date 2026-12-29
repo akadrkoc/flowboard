@@ -238,6 +238,86 @@ export const INVITE_MEMBER_MUTATION = `
   }
 `;
 
+export const GET_BOARD_INVITATIONS_QUERY = `
+  query GetBoardInvitations($boardId: ID!) {
+    boardInvitations(boardId: $boardId) { id email expiresAt }
+  }
+`;
+
+export const CANCEL_INVITATION_MUTATION = `
+  mutation CancelInvitation($invitationId: ID!) {
+    cancelInvitation(invitationId: $invitationId)
+  }
+`;
+
+export const GET_MY_INVITATIONS_QUERY = `
+  query GetMyInvitations {
+    myInvitations { id boardName invitedByName }
+  }
+`;
+
+export const ACCEPT_INVITATION_MUTATION = `
+  mutation AcceptInvitation($invitationId: ID!) {
+    acceptInvitation(invitationId: $invitationId) { id }
+  }
+`;
+
+export const DECLINE_INVITATION_MUTATION = `
+  mutation DeclineInvitation($invitationId: ID!) {
+    declineInvitation(invitationId: $invitationId)
+  }
+`;
+
+export const GET_ACCOUNT_QUERY = `
+  query GetAccount {
+    me { id name email }
+    boards { id name ownerId }
+  }
+`;
+
+/** "me" is null without a valid session. */
+export const CHECK_SESSION_QUERY = `
+  query CheckSession {
+    me { id }
+  }
+`;
+
+export const RENAME_BOARD_MUTATION = `
+  mutation RenameBoard($boardId: ID!, $name: String!) {
+    renameBoard(boardId: $boardId, name: $name) { id }
+  }
+`;
+
+export const TRANSFER_BOARD_MUTATION = `
+  mutation TransferBoard($boardId: ID!, $userId: ID!) {
+    transferBoard(boardId: $boardId, userId: $userId) { id }
+  }
+`;
+
+export const DELETE_BOARD_MUTATION = `
+  mutation DeleteBoard($boardId: ID!) {
+    deleteBoard(boardId: $boardId)
+  }
+`;
+
+export const CHANGE_PASSWORD_MUTATION = `
+  mutation ChangePassword($currentPassword: String!, $newPassword: String!) {
+    changePassword(currentPassword: $currentPassword, newPassword: $newPassword)
+  }
+`;
+
+export const SIGN_OUT_EVERYWHERE_MUTATION = `
+  mutation SignOutEverywhere {
+    signOutEverywhere
+  }
+`;
+
+export const DELETE_ACCOUNT_MUTATION = `
+  mutation DeleteAccount($password: String!) {
+    deleteAccount(password: $password)
+  }
+`;
+
 export const REMOVE_MEMBER_MUTATION = `
   mutation RemoveMember($boardId: ID!, $userId: ID!) {
     removeMember(boardId: $boardId, userId: $userId) {

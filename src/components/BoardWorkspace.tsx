@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { GraphQLRequestError } from "@/lib/graphqlFetch";
 import { useBoardStore } from "@/store/boardStore";
+import { useSavedTheme } from "@/hooks/useSavedTheme";
 import { isBoardView, VIEW_STORAGE_KEY } from "@/types/views";
 import AppShell from "@/components/shell/AppShell";
 import Board from "@/components/Board";
@@ -37,13 +38,9 @@ export default function BoardWorkspace({ boardId }: BoardWorkspaceProps) {
     () => useBoardStore.getState().boardId !== boardId
   );
   const [error, setError] = useState<Error | null>(null);
+  useSavedTheme();
 
   useEffect(() => {
-    const saved = localStorage.getItem("flowboard-dark");
-    const isDark = saved !== null ? saved === "true" : true;
-    document.documentElement.classList.toggle("dark", isDark);
-    if (!isDark) useBoardStore.setState({ darkMode: false });
-
     const savedView = localStorage.getItem(VIEW_STORAGE_KEY);
     if (savedView && isBoardView(savedView)) {
       setActiveView(savedView);

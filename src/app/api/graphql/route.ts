@@ -53,6 +53,22 @@ async function handler(req: NextRequest) {
       | string
       | null ?? null;
 
+  // The database could not confirm the session. Without this answer the browser
+  // would think the user is logged out.
+  if ((session as { unverified?: boolean } | null)?.unverified) {
+    return NextResponse.json(
+      {
+        errors: [
+          {
+            message: "The service is temporarily unavailable. Please try again.",
+            extensions: { code: "SERVICE_UNAVAILABLE" },
+          },
+        ],
+      },
+      { status: 503, headers: { "Retry-After": "5" } }
+    );
+  }
+
   const key = clientKey(req, userId);
   const result = rateLimit(key, {
     limit: GRAPHQL_LIMIT,

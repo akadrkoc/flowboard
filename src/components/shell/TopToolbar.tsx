@@ -5,6 +5,7 @@ import { ChevronRight, LayoutGrid } from "lucide-react";
 import { useBoardStore } from "@/store/boardStore";
 import BoardSwitcher from "@/components/navbar/BoardSwitcher";
 import SprintPanel from "@/components/navbar/SprintPanel";
+import InvitationsPanel from "@/components/navbar/InvitationsPanel";
 import MembersPanel from "@/components/navbar/MembersPanel";
 import UserControls from "@/components/navbar/UserControls";
 import ViewTabs from "./ViewTabs";
@@ -48,6 +49,7 @@ export default function TopToolbar() {
       </div>
 
       <div className="flex items-center gap-3 flex-shrink-0">
+        <InvitationsPanel />
         <SprintPanel />
         <MembersPanel />
         <div className="hidden sm:block w-px h-6 bg-border/60" />

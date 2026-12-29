@@ -7,10 +7,13 @@ import { Activity } from "@/models/Activity";
 import { Subtask } from "@/models/Subtask";
 import { User } from "@/models/User";
 import { Sprint } from "@/models/Sprint";
+import { Invitation } from "@/models/Invitation";
+import { openInvitation } from "@/graphql/invitations";
 import type { GraphQLContext } from "@/app/api/graphql/route";
 import {
   requireAuth,
   requireBoardMember,
+  requireBoardOwner,
 } from "@/graphql/auth";
 
 async function assertCardAccess(ctx: GraphQLContext, cardId: string) {
@@ -170,6 +173,27 @@ export const queryResolvers = {
   ) => {
     await requireBoardMember(ctx, boardId);
     return Sprint.findOne({ boardId, isActive: true }).lean();
+  },
+
+  boardInvitations: async (
+    _: unknown,
+    { boardId }: { boardId: string },
+    ctx: GraphQLContext
+  ) => {
+    await requireBoardOwner(ctx, boardId);
+    return Invitation.find({ boardId, ...openInvitation() })
+      .sort({ createdAt: 1 })
+      .lean();
+  },
+
+  myInvitations: async (_: unknown, __: unknown, ctx: GraphQLContext) => {
+    const userId = requireAuth(ctx);
+    await connectDB();
+    const user = await User.findById(userId).lean();
+    if (!user) return [];
+    return Invitation.find({ email: user.email, ...openInvitation() })
+      .sort({ createdAt: 1 })
+      .lean();
   },
 
   boardMembers: async (

@@ -36,6 +36,7 @@ tsconfig.server.json      # TypeScript config for server.ts
 src/
   app/
     page.tsx              # Ana sayfa - Board render + init
+    settings/page.tsx     # Parola, tum cihazlardan cikis, pano yonetimi, hesap silme
     login/page.tsx        # Login sayfasi (GitHub + Google OAuth)
     layout.tsx            # Root layout (SessionWrapper, font)
     globals.css           # Global stiller
@@ -66,6 +67,9 @@ src/
     resolvers.ts          # GraphQL resolvers (auth context destekli)
     auth.ts               # Auth helpers ve input validation
     cardOrder.ts          # Kart sirasini degistiren tek yer (transaction icinde)
+    userLock.ts           # Hesap silme ile pano/uyelik vermenin yarismasini onler
+    actionLimit.ts        # Kullanici basina islem limitleri
+    resolvers/            # queries, mutations, board/invitation/accountMutations
     transaction.ts        # inTransaction: yayin ve log transaction'dan sonra
   lib/
     mongodb.ts            # Mongoose connection helper (cached)
@@ -75,6 +79,7 @@ src/
     realtime.ts           # GraphQL'den canli yayin, erisim iptali
     auth.ts               # NextAuth config (providers, callbacks)
     assignee.ts           # Assignee initials/color helpers
+    sessionVersion.ts     # Oturum iptali: token ile User.sessionVersion karsilastirmasi
     rateLimit.ts          # In-memory rate limiter (GraphQL + Socket.io)
   models/
     Board.ts              # Mongoose Board model
@@ -82,6 +87,7 @@ src/
     Card.ts               # Mongoose Card model
     User.ts               # Mongoose User model
     Sprint.ts             # Mongoose Sprint model
+    Invitation.ts         # Pano daveti (7 gun gecerli)
     Comment.ts            # Mongoose Comment model
   store/
     boardStore.ts         # Zustand store (GraphQL query strings + API + Socket.io)

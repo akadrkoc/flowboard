@@ -23,7 +23,12 @@ class FakeSocket extends EventEmitter {
   }
 }
 
-const mocks = vi.hoisted(() => ({ socket: null as unknown, fetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  socket: null as unknown,
+  fetch: vi.fn(),
+  goToLogin: vi.fn(),
+}));
+vi.mock("@/lib/goToLogin", () => ({ goToLogin: mocks.goToLogin }));
 vi.mock("@/lib/socket", () => ({ getSocket: () => mocks.socket }));
 vi.mock("@/lib/graphqlFetch", () => ({
   graphqlFetch: mocks.fetch,
@@ -72,6 +77,7 @@ describe("live events in the store", () => {
     socket = new FakeSocket();
     mocks.socket = socket;
     answerBoard = async () => boardAnswer("a");
+    mocks.goToLogin.mockClear();
     mocks.fetch.mockReset().mockImplementation(async (query: string) => {
       if (query.includes("query GetBoard(")) return answerBoard();
       return {};
@@ -179,13 +185,35 @@ describe("live events in the store", () => {
     expect(useBoardStore.getState().revokedBoardId).toBe("board");
   });
 
-  it("retries after temporary rejections only", () => {
+  it("retries after temporary rejections only", async () => {
     socket.active = false;
     socket.receive("connect_error", new Error("Authentication failed"));
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(socket.connect).not.toHaveBeenCalled();
-    socket.receive("connect_error", new Error("Too many connections"));
-    vi.advanceTimersByTime(30_000);
+    expect(mocks.goToLogin).toHaveBeenCalledTimes(1);
+    for (const message of ["Too many connections", "Temporarily unavailable"]) {
+      socket.connect.mockClear();
+      socket.receive("connect_error", new Error(message));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(socket.connect).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("keeps trying when the session was renewed in another tab", async () => {
+    socket.active = false;
+    mocks.fetch.mockResolvedValue({ me: { id: "owner" } });
+    socket.receive("connect_error", new Error("Authentication failed"));
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(socket.connect).toHaveBeenCalledTimes(1);
+    expect(mocks.goToLogin).not.toHaveBeenCalled();
+  });
+
+  it("loads the board and the list again when the board itself changed", async () => {
+    mocks.fetch.mockClear();
+    socket.receive("board-changed", { boardId: "board" });
+    await vi.advanceTimersByTimeAsync(0);
+    const queries = mocks.fetch.mock.calls.map(([query]) => query as string);
+    expect(queries.some((q) => q.includes("query GetBoard("))).toBe(true);
+    expect(queries.some((q) => q.includes("query GetBoards "))).toBe(true);
   });
 });

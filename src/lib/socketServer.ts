@@ -3,11 +3,16 @@ import { Server as SocketIOServer } from "socket.io";
 import { decode } from "next-auth/jwt";
 import type { Model } from "mongoose";
 import { Board, type IBoard } from "../models/Board";
-import { RETRYABLE_ERROR_PREFIX, type JoinResult } from "../types/realtime";
+import {
+  RETRYABLE_ERROR_PREFIX,
+  SERVER_UNAVAILABLE_ERROR,
+  type JoinResult,
+} from "../types/realtime";
 import { resolveClientIp } from "./clientIp";
 import { rateLimit, sweepExpired } from "./rateLimit";
 import { boardRoom, userRoom, type RealtimeServer } from "./realtime";
 import { scheduleAt } from "./scheduleAt";
+import { isSessionCurrent } from "./sessionVersion";
 
 type RealtimeSocket = Parameters<Parameters<RealtimeServer["use"]>[0]>[0];
 
@@ -80,9 +85,16 @@ export function createSocketServer(httpServer: HttpServer): RealtimeServer {
       if (openSockets >= MAX_CONNECTIONS_PER_USER) {
         return next(new Error(`${RETRYABLE_ERROR_PREFIX} connections`));
       }
-      socket.data = { userId, expiresAt };
+      const sessionVersion = session?.sessionVersion as number | undefined;
+      socket.data = { userId, sessionVersion, expiresAt };
       socket.join(userRoom(userId));
-      next();
+
+      const isCurrent = await isSessionCurrent(userId, sessionVersion).catch((err) => {
+        console.error("[Socket.io] Could not check a session:", err);
+        return null;
+      });
+      if (isCurrent === null) return next(new Error(SERVER_UNAVAILABLE_ERROR));
+      next(isCurrent ? undefined : new Error("Authentication failed"));
     } catch {
       next(new Error("Authentication failed"));
     }
@@ -104,6 +116,14 @@ function handleConnection(socket: RealtimeSocket): void {
   console.log(`[Socket.io] Client connected: ${socket.id} (user: ${userId})`);
 
   const cancelExpiry = scheduleAt(expiresAt, () => socket.disconnect(true));
+
+  // Checked again: disconnectUser() cannot reach a socket that is still connecting,
+  // so sessions that ended during the first check would be missed.
+  isSessionCurrent(userId, socket.data.sessionVersion)
+    .catch(() => false)
+    .then((isCurrent) => {
+      if (!isCurrent) socket.disconnect(true);
+    });
 
   // Boards this tab wants to be in. Joining needs database lookups, and the tab
   // may leave again before they finish.

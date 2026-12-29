@@ -1,11 +1,13 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import {
+  acceptInvitation,
   addCard,
   afterMutation,
   cards,
   column,
   drag,
   expectCards,
+  invite,
   login,
   newAccount,
   openSession,
@@ -20,12 +22,9 @@ async function openSharedBoard(browser: Browser, prepareMember?: (page: Page) =>
 
   const owner = await openSession(browser);
   await register(owner, newAccount("Ada"));
-  await owner.getByRole("button", { name: "Manage board members" }).click();
-  await owner.getByPlaceholder(/email/i).fill(memberAccount.email);
-  await afterMutation(owner, "inviteMember", () =>
-    owner.getByPlaceholder(/email/i).press("Enter")
-  );
-  await owner.getByRole("button", { name: "Close members panel" }).click();
+  await invite(owner, memberAccount.email);
+  await acceptInvitation(member);
+  await expect(member).toHaveURL(owner.url());
 
   await prepareMember?.(member);
   await member.goto(owner.url());

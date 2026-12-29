@@ -3,11 +3,12 @@ import type { Card } from "@/types/board";
 import { graphqlFetch, hasPendingMutations } from "@/lib/graphqlFetch";
 import { getSocket } from "@/lib/socket";
 import type { StoreApi } from "zustand";
-import type { BoardState } from "./boardTypes";
+import type { BoardInvitation, BoardState } from "./boardTypes";
 import {
   ADD_COLUMN_MUTATION,
   ADD_COMMENT_MUTATION,
   ADD_SUBTASK_MUTATION,
+  CANCEL_INVITATION_MUTATION,
   COMPLETE_SPRINT_MUTATION,
   CREATE_BOARD_MUTATION,
   CREATE_CARD_MUTATION,
@@ -17,6 +18,7 @@ import {
   DELETE_COLUMN_MUTATION,
   DELETE_SUBTASK_MUTATION,
   GET_ACTIVITY_FEED_QUERY,
+  GET_BOARD_INVITATIONS_QUERY,
   GET_BOARD_MEMBERS_QUERY,
   GET_BOARD_QUERY,
   GET_BOARDS_LIST_QUERY,
@@ -87,6 +89,7 @@ const EMPTY_BOARD = {
   boardOwnerId: null,
   columns: [],
   members: [],
+  invitations: [],
   sprints: [],
   activeSprint: null,
   commentsByCard: {},
@@ -118,6 +121,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   activityFeedByCard: {},
   subtasksByCard: {},
   members: [],
+  invitations: [],
   activeSprint: null,
   sprints: [],
   errors: [],
@@ -640,12 +644,38 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     if (!boardId) return;
     try {
       await graphqlFetch(INVITE_MEMBER_MUTATION, { boardId, email });
-      get().loadMembers();
+      get().loadInvitations();
     } catch (err) {
       console.error("Failed to invite member:", err);
       get().pushError(errMessage(err, "Failed to invite member"));
       throw err;
     }
+  },
+
+  loadInvitations: async () => {
+    const { boardId } = get();
+    if (!boardId) return;
+    try {
+      const data = await graphqlFetch<{ boardInvitations: BoardInvitation[] }>(
+        GET_BOARD_INVITATIONS_QUERY,
+        { boardId }
+      );
+      if (get().boardId === boardId) set({ invitations: data.boardInvitations });
+    } catch (err) {
+      console.error("Failed to load invitations:", err);
+      get().pushError(errMessage(err, "Failed to load invitations"));
+    }
+  },
+
+  cancelInvitation: async (invitationId) => {
+    try {
+      await graphqlFetch(CANCEL_INVITATION_MUTATION, { invitationId });
+    } catch (err) {
+      console.error("Failed to cancel invitation:", err);
+      get().pushError(errMessage(err, "Failed to cancel invitation"));
+    }
+    // Also after a failure: it may have been answered in the meantime.
+    await get().loadInvitations();
   },
 
   removeMember: async (userId) => {

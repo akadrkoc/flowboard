@@ -34,6 +34,12 @@ export interface BoardMember {
   image?: string;
 }
 
+export interface BoardInvitation {
+  id: string;
+  email: string;
+  expiresAt: string;
+}
+
 export interface SprintInfo {
   id: string;
   name: string;
@@ -106,6 +112,10 @@ export interface BoardState {
   members: BoardMember[];
   loadMembers: () => Promise<void>;
   inviteMember: (email: string) => Promise<void>;
+  /** Open invitations of the board; only its owner can load them. */
+  invitations: BoardInvitation[];
+  loadInvitations: () => Promise<void>;
+  cancelInvitation: (invitationId: string) => Promise<void>;
   /** Resolves to whether the server accepted it. */
   removeMember: (userId: string) => Promise<boolean>;
   activeSprint: SprintInfo | null;

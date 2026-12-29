@@ -5,6 +5,8 @@ export interface IUser extends Document {
   name: string;
   image?: string;
   passwordHash?: string;
+  /** Raised to end all sessions; see lib/sessionVersion.ts. */
+  sessionVersion: number;
   provider: "google" | "github" | "credentials";
 }
 
@@ -14,6 +16,7 @@ const UserSchema = new Schema<IUser>(
     name: { type: String, required: true },
     image: { type: String },
     passwordHash: { type: String, select: false },
+    sessionVersion: { type: Number, default: 0 },
     provider: {
       type: String,
       enum: ["google", "github", "credentials"],

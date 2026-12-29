@@ -14,7 +14,6 @@ import {
   requireBoardOwner,
   sanitizeCardInput,
   validateName,
-  validateEmail,
   validateDateRange,
 } from "@/graphql/auth";
 import { applyAssigneeInput } from "@/graphql/assigneeInput";
@@ -28,6 +27,7 @@ import {
   undeleteCards,
 } from "@/graphql/cardOrder";
 import { inTransaction } from "@/graphql/transaction";
+import { lockUser } from "@/graphql/userLock";
 import {
   assertRemoveMemberAllowed,
   isBoardMemberUser,
@@ -140,6 +140,7 @@ export const mutationResolvers = {
     await connectDB();
 
     return inTransaction(async (session) => {
+      await lockUser(userId, session);
       const board = new Board({
         name: name.trim(),
         ownerId: userId,
@@ -338,6 +339,7 @@ export const mutationResolvers = {
             cardId,
             type: "assignee_changed",
             text: `Assigned to ${name}`,
+            assigneeId: newAssignee,
             actorId: userId,
             actorName: actor.actorName,
             actorImage: actor.actorImage,
@@ -552,53 +554,6 @@ export const mutationResolvers = {
     return true;
   },
 
-  inviteMember: async (
-    _: unknown,
-    { boardId, email }: { boardId: string; email: string },
-    ctx: GraphQLContext
-  ) => {
-    const actorId = await requireBoardOwner(ctx, boardId);
-    validateEmail(email);
-    await connectDB();
-
-    const normalizedEmail = email.trim().toLowerCase();
-
-    const board = await Board.findById(boardId);
-    if (!board)
-      throw new GraphQLError("Board not found", {
-        extensions: { code: "NOT_FOUND" },
-      });
-
-    const user = await User.findOne({ email: normalizedEmail }).lean();
-    if (!user) {
-      throw new GraphQLError("Unable to invite user", {
-        extensions: { code: "BAD_USER_INPUT" },
-      });
-    }
-
-    const userId = (user as { _id: { toString(): string } })._id.toString();
-    if (
-      !board.memberIds
-        .map((id: { toString(): string }) => id.toString())
-        .includes(userId)
-    ) {
-      board.memberIds.push(userId as unknown as (typeof board.memberIds)[0]);
-      await board.save();
-      broadcastMembersChanged(ctx, boardId);
-    }
-
-    await logSecurityEvent({
-      boardId,
-      actorId,
-      action: AUDIT_ACTIONS.MEMBER_INVITED,
-      targetType: "user",
-      targetId: userId,
-      details: normalizedEmail,
-    });
-
-    return board;
-  },
-
   removeMember: async (
     _: unknown,
     { boardId, userId: targetUserId }: { boardId: string; userId: string },
@@ -629,10 +584,17 @@ export const mutationResolvers = {
       ),
     });
 
-    board.memberIds = board.memberIds.filter(
-      (id: { toString(): string }) => id.toString() !== targetUserId
+    // Changes only this one entry, because others may join at the same time. The
+    // filter covers a transfer of the board to this person in the meantime.
+    const updated = await Board.findOneAndUpdate(
+      { _id: boardId, ownerId: { $ne: targetUserId } },
+      { $pull: { memberIds: targetUserId } },
+      { returnDocument: "after" }
     );
-    await board.save();
+    if (!updated)
+      throw new GraphQLError("Cannot remove the board owner", {
+        extensions: { code: "FORBIDDEN" },
+      });
     revokeBoardAccess(boardId, targetUserId);
     broadcastMembersChanged(ctx, boardId);
 
@@ -644,7 +606,7 @@ export const mutationResolvers = {
       targetId: targetUserId,
     });
 
-    return board;
+    return updated;
   },
 
   createSprint: async (

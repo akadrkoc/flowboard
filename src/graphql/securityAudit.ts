@@ -8,18 +8,34 @@ export const AUDIT_ACTIONS = {
   COLUMN_DELETED: "column.deleted",
   SPRINT_CREATED: "sprint.created",
   SPRINT_COMPLETED: "sprint.completed",
+  BOARD_RENAMED: "board.renamed",
+  BOARD_DELETED: "board.deleted",
+  BOARD_TRANSFERRED: "board.transferred",
+  INVITATION_ACCEPTED: "invitation.accepted",
+  INVITATION_DECLINED: "invitation.declined",
+  INVITATION_CANCELLED: "invitation.cancelled",
+  REGISTERED: "auth.registered",
+  LOGIN: "auth.login",
+  LOGIN_FAILED: "auth.login_failed",
+  PASSWORD_CHECK_FAILED: "auth.password_check_failed",
+  PASSWORD_CHANGED: "auth.password_changed",
+  SESSIONS_REVOKED: "auth.sessions_revoked",
+  ACCOUNT_DELETED: "account.deleted",
 } as const;
 
 interface LogSecurityEventParams {
-  boardId: string;
-  actorId: string;
+  boardId?: string;
+  actorId?: string;
   action: string;
   targetType?: string;
   targetId?: string;
   details?: string;
 }
 
-/** Persist a board-level security audit entry; failures are logged but never block mutations. */
+/**
+ * Persist a security audit entry; failures are logged but never block the action.
+ * Never pass passwords, tokens or what someone typed into a login form.
+ */
 export async function logSecurityEvent(
   params: LogSecurityEventParams
 ): Promise<void> {

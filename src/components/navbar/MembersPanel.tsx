@@ -12,6 +12,9 @@ export default function MembersPanel() {
   const loadMembers = useBoardStore((s) => s.loadMembers);
   const inviteMember = useBoardStore((s) => s.inviteMember);
   const removeMember = useBoardStore((s) => s.removeMember);
+  const invitations = useBoardStore((s) => s.invitations);
+  const loadInvitations = useBoardStore((s) => s.loadInvitations);
+  const cancelInvitation = useBoardStore((s) => s.cancelInvitation);
   const boardOwnerId = useBoardStore((s) => s.boardOwnerId);
   const currentUserId = useCurrentUserId();
   const isOwner = useIsBoardOwner();
@@ -24,6 +27,11 @@ export default function MembersPanel() {
   useEffect(() => {
     if (open) loadMembers();
   }, [open, loadMembers]);
+
+  // "members" changes when someone answers an invitation.
+  useEffect(() => {
+    if (open && isOwner) loadInvitations();
+  }, [open, isOwner, members, loadInvitations]);
 
   const handleInvite = async () => {
     if (!inviteEmail.trim()) return;
@@ -157,6 +165,32 @@ export default function MembersPanel() {
 
           {isOwner && (
             <>
+              {invitations.length > 0 && (
+                <div className="mb-3">
+                  <h4 className="text-[11px] font-medium text-gray-500 dark:text-gray-400 mb-1.5">
+                    Invited, no answer yet
+                  </h4>
+                  <ul className="space-y-1.5 max-h-24 overflow-y-auto">
+                    {invitations.map((invitation) => (
+                      <li key={invitation.id} className="flex items-center gap-2">
+                        <span
+                          className="flex-1 min-w-0 truncate text-[11px] text-gray-700 dark:text-gray-300"
+                          title={`Valid until ${new Date(invitation.expiresAt).toLocaleDateString("en-US")}`}
+                        >
+                          {invitation.email}
+                        </span>
+                        <button
+                          onClick={() => cancelInvitation(invitation.id)}
+                          aria-label={`Cancel invitation for ${invitation.email}`}
+                          className="text-gray-400 hover:text-red-500 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <input
                   value={inviteEmail}

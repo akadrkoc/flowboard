@@ -10,13 +10,15 @@ import { Board } from "@/models/Board";
 import { Card } from "@/models/Card";
 import { Column } from "@/models/Column";
 import { Comment } from "@/models/Comment";
+import { hashPassword } from "@/lib/password";
+import { Invitation } from "@/models/Invitation";
 import { Sprint } from "@/models/Sprint";
 import { Subtask } from "@/models/Subtask";
 import { User } from "@/models/User";
 
 const ROLES = ["owner", "member", "stranger", "anonymous"] as const;
 type Role = (typeof ROLES)[number];
-type Outcome = "OK" | "FORBIDDEN" | "UNAUTHENTICATED";
+type Outcome = "OK" | "FORBIDDEN" | "UNAUTHENTICATED" | "NOT_FOUND" | "BAD_USER_INPUT";
 
 type Fixture = Awaited<ReturnType<typeof createFixture>>;
 
@@ -34,6 +36,12 @@ const LOGGED_IN: MatrixEntry["expected"] = {
 };
 const BOARD_MEMBERS: MatrixEntry["expected"] = { ...LOGGED_IN, stranger: "FORBIDDEN" };
 const OWNER_ONLY: MatrixEntry["expected"] = { ...BOARD_MEMBERS, member: "FORBIDDEN" };
+const INVITED_ONLY: MatrixEntry["expected"] = {
+  owner: "NOT_FOUND",
+  member: "NOT_FOUND",
+  stranger: "OK",
+  anonymous: "UNAUTHENTICATED",
+};
 
 /**
  * Who may call what. Every root field of the schema must be listed here; the
@@ -64,6 +72,11 @@ const MATRIX: Record<string, MatrixEntry> = {
     call: (f) => `boardMembers(boardId: "${f.board}") { id email }`,
     expected: BOARD_MEMBERS,
   },
+  "Query.boardInvitations": {
+    call: (f) => `boardInvitations(boardId: "${f.board}") { id email boardName }`,
+    expected: OWNER_ONLY,
+  },
+  "Query.myInvitations": { call: () => `myInvitations { id }`, expected: LOGGED_IN },
   "Query.sprints": {
     call: (f) => `sprints(boardId: "${f.board}") { id }`,
     expected: BOARD_MEMBERS,
@@ -143,8 +156,44 @@ const MATRIX: Record<string, MatrixEntry> = {
     expected: OWNER_ONLY,
   },
   "Mutation.inviteMember": {
-    call: (f) => `inviteMember(boardId: "${f.board}", email: "stranger@example.com") { id }`,
+    call: (f) => `inviteMember(boardId: "${f.board}", email: "new@example.com") { id }`,
     expected: OWNER_ONLY,
+  },
+  "Mutation.cancelInvitation": {
+    call: (f) => `cancelInvitation(invitationId: "${f.invitation}")`,
+    expected: OWNER_ONLY,
+  },
+  // The invitation is for the stranger. Others learn nothing about it.
+  "Mutation.acceptInvitation": {
+    call: (f) => `acceptInvitation(invitationId: "${f.invitation}") { id }`,
+    expected: INVITED_ONLY,
+  },
+  "Mutation.declineInvitation": {
+    call: (f) => `declineInvitation(invitationId: "${f.invitation}")`,
+    expected: INVITED_ONLY,
+  },
+  "Mutation.renameBoard": {
+    call: (f) => `renameBoard(boardId: "${f.board}", name: "Changed") { id }`,
+    expected: OWNER_ONLY,
+  },
+  "Mutation.transferBoard": {
+    call: (f) => `transferBoard(boardId: "${f.board}", userId: "${f.users.member}") { id }`,
+    expected: OWNER_ONLY,
+  },
+  "Mutation.deleteBoard": {
+    call: (f) => `deleteBoard(boardId: "${f.board}")`,
+    expected: OWNER_ONLY,
+  },
+  // These only affect the caller. accounts.test.ts checks what they do.
+  "Mutation.signOutEverywhere": { call: () => `signOutEverywhere`, expected: LOGGED_IN },
+  "Mutation.changePassword": {
+    call: () => `changePassword(currentPassword: "a-decent-passphrase", newPassword: "another-passphrase")`,
+    expected: LOGGED_IN,
+  },
+  // Both the owner and the stranger own a board, which has to go first.
+  "Mutation.deleteAccount": {
+    call: () => `deleteAccount(password: "a-decent-passphrase")`,
+    expected: { ...LOGGED_IN, owner: "BAD_USER_INPUT", stranger: "BAD_USER_INPUT" },
   },
   // The target is the member, so for that role this is "leave the board".
   "Mutation.removeMember": {
@@ -162,10 +211,13 @@ const MATRIX: Record<string, MatrixEntry> = {
   },
 };
 
+// bcrypt is slow on purpose; one hash for all users is enough here.
+const passwordHash = await hashPassword("a-decent-passphrase");
+
 async function createFixture() {
   const createUser = async (name: string) =>
     (
-      await User.create({ name, email: `${name}@example.com`, provider: "credentials" })
+      await User.create({ name, email: `${name}@example.com`, provider: "credentials", passwordHash })
     ).id as string;
   const users = {
     owner: await createUser("owner"),
@@ -204,8 +256,16 @@ async function createFixture() {
     isActive: true,
   });
 
+  const invitation = await Invitation.create({
+    boardId: board,
+    email: "stranger@example.com",
+    invitedBy: users.owner,
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+
   return {
     users,
+    invitation: invitation.id as string,
     board,
     firstColumn: columns[0],
     lastColumn: columns[1],

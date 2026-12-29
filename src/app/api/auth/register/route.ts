@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { CLIENT_IP_HEADER, readClientIp } from "@/lib/clientIp";
 import { connectDB } from "@/lib/mongodb";
 import { User } from "@/models/User";
+import { AUDIT_ACTIONS, logSecurityEvent } from "@/graphql/securityAudit";
 import {
   hashPassword,
   normalizeEmail,
@@ -88,13 +89,17 @@ export async function POST(request: Request) {
 
     const passwordHash = await hashPassword(password);
 
-    await User.create({
+    const user = await User.create({
       email: normalizedEmail,
       name: name.trim(),
       passwordHash,
       provider: "credentials",
     });
 
+    await logSecurityEvent({
+      actorId: user._id.toString(),
+      action: AUDIT_ACTIONS.REGISTERED,
+    });
     return NextResponse.json({ ok: true }, { status: 201 });
   } catch (err) {
     // Two simultaneous registrations can both pass the lookup above; the unique

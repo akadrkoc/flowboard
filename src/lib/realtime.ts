@@ -67,6 +67,17 @@ export function revokeBoardAccess(boardId: string, userId: string): void {
   io.to(userRoom(userId)).emit("board-access-revoked", { boardId });
 }
 
+/** Tells everyone that a board is gone and empties its room. */
+export function closeBoardRoom(boardId: string, exceptSocketId?: string): void {
+  broadcastToBoard("board-access-revoked", { boardId }, exceptSocketId);
+  getServer()?.in(boardRoom(boardId)).socketsLeave(boardRoom(boardId));
+}
+
+/** Closes all connections of a user, after their sessions were ended. */
+export function disconnectUser(userId: string): void {
+  getServer()?.in(userRoom(userId)).disconnectSockets(true);
+}
+
 /**
  * Returns the socket ID a request claims to come from, but only if that socket
  * belongs to the same user. Otherwise anyone could keep events from others.
