@@ -25,7 +25,7 @@ import {
   moveCardsToColumn,
   removeColumn,
   softDeleteCards,
-  undeleteCard,
+  undeleteCards,
 } from "@/graphql/cardOrder";
 import { inTransaction } from "@/graphql/transaction";
 import {
@@ -407,10 +407,25 @@ export const mutationResolvers = {
     await requireBoardMember(ctx, card.boardId.toString());
 
     const boardId = card.boardId.toString();
-    const restored = await inTransaction((session) =>
-      undeleteCard(boardId, cardId, session)
+    const [restored] = await inTransaction((session) =>
+      undeleteCards(boardId, [cardId], session)
     );
     broadcastCardCreated(ctx, boardId, restored);
+
+    return restored;
+  },
+
+  restoreCards: async (
+    _: unknown,
+    { cardIds }: { cardIds: string[] },
+    ctx: GraphQLContext
+  ) => {
+    const { ids, boardId } = await requireBulkCards(ctx, cardIds);
+
+    const restored = await inTransaction((session) =>
+      undeleteCards(boardId, ids, session)
+    );
+    for (const card of restored) broadcastCardCreated(ctx, boardId, card);
 
     return restored;
   },

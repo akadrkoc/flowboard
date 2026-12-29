@@ -127,7 +127,10 @@ export default function KanbanColumnHeader({
                 <button
                   onClick={() => {
                     setMenuOpen(false);
-                    deleteColumn(column.id);
+                    const ok = window.confirm(
+                      `Delete column "${column.title}"? Its cards move to the first remaining column.`
+                    );
+                    if (ok) deleteColumn(column.id);
                   }}
                   className="w-full text-left px-3 py-2 text-sm text-red-500 hover:bg-red-500/10 transition-colors flex items-center gap-1.5"
                 >

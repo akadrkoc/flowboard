@@ -106,6 +106,10 @@ const MATRIX: Record<string, MatrixEntry> = {
     call: (f) => `deleteCards(cardIds: ["${f.card}"])`,
     expected: BOARD_MEMBERS,
   },
+  "Mutation.restoreCards": {
+    call: (f) => `restoreCards(cardIds: ["${f.deletedCard}"]) { id }`,
+    expected: BOARD_MEMBERS,
+  },
   "Mutation.addComment": {
     call: (f) => `addComment(cardId: "${f.card}", text: "Hi") { id }`,
     expected: BOARD_MEMBERS,

@@ -250,6 +250,24 @@ describe("data integrity of mutations", () => {
       expect(await titles()).toEqual(["B"]);
     });
 
+    it("restores deleted cards to their columns in the given order", async () => {
+      const [a, , c] = [await addCard("A"), await addCard("B"), await addCard("C")];
+      const x = await addCard("X", columns[3]);
+      await ok(`deleteCards(cardIds: ${idList([a, c, x])})`);
+      realtime.broadcastToBoard.mockClear();
+      const restored = await ok(`restoreCards(cardIds: ${idList([c, x, a])}) { id }`);
+      expect(restored.map((card: { id: string }) => card.id)).toEqual([c, x, a]);
+      expect(await titles()).toEqual(["B", "C", "A"]);
+      expect(await titles(columns[3])).toEqual(["X"]);
+      expect(events()).toEqual(Array(3).fill("card-created"));
+      // One card that is not deleted stops the whole request.
+      await remove(a);
+      expect((await run(`restoreCards(cardIds: ${idList([a, c])}) { id }`)).code).toBe(
+        "BAD_USER_INPUT"
+      );
+      expect(await titles()).toEqual(["B", "C"]);
+    });
+
     it("rejects the whole request when one card is not allowed", async () => {
       const a = await addCard("A");
       const other = await ok(`createBoard(name: "Other") { columns { id } }`);

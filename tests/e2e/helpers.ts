@@ -95,10 +95,23 @@ export async function addCard(page: Page, columnName: string, title: string) {
   );
 }
 
+/** The position of an element once it has stopped moving; cards slide into place. */
+export async function settledBox(locator: Locator) {
+  // For 150 ms after a drop, the dragged copy still covers the card below it.
+  await locator.page().waitForTimeout(250);
+  let previous = (await locator.boundingBox())!;
+  for (;;) {
+    await locator.page().waitForTimeout(100);
+    const current = (await locator.boundingBox())!;
+    if (current.x === previous.x && current.y === previous.y) return current;
+    previous = current;
+  }
+}
+
 /** Drags with real mouse events; dnd-kit ignores HTML5 drag-and-drop. */
 export async function drag(page: Page, source: Locator, target: Locator) {
-  const from = (await source.boundingBox())!;
-  const to = (await target.boundingBox())!;
+  const from = await settledBox(source);
+  const to = await settledBox(target);
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 20 });

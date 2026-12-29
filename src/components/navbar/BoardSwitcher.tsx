@@ -25,12 +25,13 @@ export default function BoardSwitcher() {
   const [creating, setCreating] = useState(false);
   const dialogRef = useClickOutside(open, () => setOpen(false));
 
+  // The store shows an error message when loading fails.
   useEffect(() => {
-    loadBoards();
+    loadBoards().catch(() => {});
   }, [loadBoards]);
 
   useEffect(() => {
-    if (open) loadBoards();
+    if (open) loadBoards().catch(() => {});
   }, [open, loadBoards]);
 
   const currentBoardName =

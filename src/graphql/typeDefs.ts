@@ -111,6 +111,7 @@ export const typeDefs = `#graphql
     deleteCard(cardId: ID!): Boolean!
     deleteCards(cardIds: [ID!]!): Boolean!
     restoreCard(cardId: ID!): Card!
+    restoreCards(cardIds: [ID!]!): [Card!]!
     addColumn(boardId: ID!, name: String!): Column!
     renameColumn(columnId: ID!, name: String!): Column!
     deleteColumn(columnId: ID!): Boolean!

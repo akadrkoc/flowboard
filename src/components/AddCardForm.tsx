@@ -89,12 +89,15 @@ export default function AddCardForm({ columnId }: AddCardFormProps) {
     addCard(columnId, {
       title: title.trim(),
       description: description.trim(),
-      labels: selectedLabels.length ? selectedLabels : ["Frontend"],
+      labels: selectedLabels,
       priority,
       dueDate: dueDate || "",
       storyPoints,
+      // The person the form shows, even if it is only preselected.
       assigneeId:
-        assigneeId && assigneeId !== "unassigned" ? assigneeId : null,
+        selectedOption && !selectedOption.unassigned
+          ? selectedOption.id || null
+          : null,
       assigneeInitials,
       assigneeColor,
     });

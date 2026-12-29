@@ -11,7 +11,7 @@ import SubtaskList from "@/components/task/SubtaskList";
 import ActivityFeed from "@/components/task/ActivityFeed";
 import { useSession } from "next-auth/react";
 import { useBoardStore } from "@/store/boardStore";
-import type { Card as CardType, Priority } from "@/types/board";
+import type { Card as CardType } from "@/types/board";
 import { UNASSIGNED_COLOR, isUnassigned } from "@/lib/assignee";
 import { useBoardNavigation } from "@/hooks/useBoardNavigation";
 import { useAvailableLabels } from "@/components/pickers/useAvailableLabels";
@@ -61,15 +61,12 @@ export default function TaskDetailPanel({
     [columns, taskId]
   );
 
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [labels, setLabels] = useState<string[]>([]);
+  // Text being typed, or null while it is unchanged. All other fields are saved
+  // right away and shown straight from the card, so changes by others appear too.
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const [descriptionDraft, setDescriptionDraft] = useState<string | null>(null);
   const [newLabelDraft, setNewLabelDraft] = useState("");
-  const [priority, setPriority] = useState<Priority>("med");
-  const [storyPoints, setStoryPoints] = useState(1);
-  const [dueDate, setDueDate] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [assigneeId, setAssigneeId] = useState("");
   const [feedLoadedFor, setFeedLoadedFor] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
     "idle"
@@ -81,30 +78,6 @@ export default function TaskDetailPanel({
       router.replace(`/board/${boardId}`);
     }
   }, [columns.length, card, boardId, router]);
-
-  // Fill the form while rendering when a different task is shown. Updates to the
-  // same task must not overwrite what the user is typing.
-  const cardId = card?.id ?? null;
-  const [syncedCardId, setSyncedCardId] = useState<string | null>(null);
-  if (cardId !== syncedCardId) setSyncedCardId(cardId);
-  if (card && cardId !== syncedCardId) {
-    setTitle(card.title);
-    setDescription(card.description || "");
-    setLabels(card.labels);
-    setPriority(card.priority);
-    setStoryPoints(card.storyPoints);
-    setDueDate(card.dueDate || "");
-    setConfirmDelete(false);
-    setNewLabelDraft("");
-    setAssigneeId(
-      card.assigneeId
-        ? card.assigneeId
-        : isUnassigned(card.assigneeInitials)
-          ? "unassigned"
-          : ""
-    );
-    setSaveState("idle");
-  }
 
   useEffect(() => {
     if (members.length === 0) loadMembers();
@@ -125,49 +98,44 @@ export default function TaskDetailPanel({
     // refreshCount: load again after the board was refreshed.
   }, [canLoadFeed, taskId, loadActivityFeed, loadSubtasks, refreshCount]);
 
-  const availableLabels = useAvailableLabels(columns, labels);
+  const availableLabels = useAvailableLabels(columns, card?.labels ?? []);
   const assigneeOptions = useAssigneeOptions(members, session);
 
   if (!card) return null;
 
-  const buildAssigneePatch = (): Partial<CardType> => {
-    if (assigneeId === "unassigned") {
-      return {
-        assigneeId: null,
-        assigneeInitials: "",
-        assigneeColor: UNASSIGNED_COLOR,
-      };
-    }
-    if (assigneeId) {
-      const opt = assigneeOptions.find((o) => o.id === assigneeId);
-      if (opt && !opt.unassigned) {
-        return {
-          assigneeId,
-          assigneeInitials: opt.initials,
-          assigneeColor: opt.color,
-        };
-      }
-    }
-    return {};
-  };
+  const { labels } = card;
+  const assigneeId =
+    card.assigneeId ?? (isUnassigned(card.assigneeInitials) ? "unassigned" : "");
 
-  const handleSave = async () => {
-    if (!title.trim() || saveState === "saving") return;
+  /** Saves only the given fields, so that edits by others are not overwritten. */
+  const save = async (changes: Partial<CardType>): Promise<boolean> => {
     setSaveState("saving");
     try {
-      await updateCard(card.id, {
-        title: title.trim(),
-        description: description.trim(),
-        labels: labels.length ? labels : ["Frontend"],
-        priority,
-        storyPoints,
-        dueDate,
-        ...buildAssigneePatch(),
-      });
+      await updateCard(card.id, changes);
       setSaveState("saved");
       window.setTimeout(() => setSaveState("idle"), 2000);
+      return true;
     } catch {
+      // The store reports the error and restores the card.
       setSaveState("idle");
+      return false;
+    }
+  };
+
+  const saveTitle = async () => {
+    const title = titleDraft?.trim();
+    setTitleDraft(null);
+    if (!title || title === card.title) return;
+    // Keep the text after a failure, unless the user is typing again.
+    if (!(await save({ title }))) setTitleDraft((draft) => draft ?? title);
+  };
+
+  const saveDescription = async () => {
+    const description = descriptionDraft?.trim();
+    setDescriptionDraft(null);
+    if (description === undefined || description === (card.description ?? "")) return;
+    if (!(await save({ description }))) {
+      setDescriptionDraft((draft) => draft ?? description);
     }
   };
 
@@ -222,10 +190,10 @@ export default function TaskDetailPanel({
         <div className="flex-1 overflow-y-auto min-h-0">
           <div className="px-6 py-6 space-y-7">
           <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={handleSave}
-            onKeyDown={(e) => e.key === "Enter" && handleSave()}
+            value={titleDraft ?? card.title}
+            onChange={(e) => setTitleDraft(e.target.value)}
+            onBlur={saveTitle}
+            onKeyDown={(e) => e.key === "Enter" && saveTitle()}
             className="w-full text-xl font-semibold text-foreground bg-transparent outline-none placeholder:text-muted-foreground"
             placeholder="Task title"
           />
@@ -250,11 +218,8 @@ export default function TaskDetailPanel({
                 </label>
                 <div className="flex items-center h-[42px] px-1">
                   <PriorityPicker
-                    value={priority}
-                    onChange={(p) => {
-                      setPriority(p);
-                      updateCard(card.id, { priority: p });
-                    }}
+                    value={card.priority}
+                    onChange={(priority) => save({ priority })}
                     size="sm"
                   />
                 </div>
@@ -267,11 +232,8 @@ export default function TaskDetailPanel({
                 </label>
                 <div className="flex items-center h-[42px] px-1">
                   <StoryPointsPicker
-                    value={storyPoints}
-                    onChange={(pts) => {
-                      setStoryPoints(pts);
-                      updateCard(card.id, { storyPoints: pts });
-                    }}
+                    value={card.storyPoints}
+                    onChange={(storyPoints) => save({ storyPoints })}
                     size="sm"
                   />
                 </div>
@@ -285,11 +247,8 @@ export default function TaskDetailPanel({
               </label>
               <input
                 type="date"
-                value={dueDate}
-                onChange={(e) => {
-                  setDueDate(e.target.value);
-                  updateCard(card.id, { dueDate: e.target.value });
-                }}
+                value={card.dueDate}
+                onChange={(e) => save({ dueDate: e.target.value })}
                 className={`${fieldClass} [color-scheme:dark]`}
                 aria-label="Due date"
               />
@@ -303,16 +262,15 @@ export default function TaskDetailPanel({
                 options={assigneeOptions}
                 assigneeId={assigneeId}
                 onAssigneeIdChange={(id) => {
-                  setAssigneeId(id);
                   if (id === "unassigned") {
-                    updateCard(card.id, {
+                    save({
                       assigneeId: null,
                       assigneeInitials: "",
                       assigneeColor: UNASSIGNED_COLOR,
                     });
                   } else {
                     const opt = assigneeOptions.find((o) => o.id === id);
-                    updateCard(card.id, {
+                    save({
                       assigneeId: id,
                       ...(opt && !opt.unassigned
                         ? {
@@ -334,9 +292,9 @@ export default function TaskDetailPanel({
               Description
             </label>
             <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              onBlur={handleSave}
+              value={descriptionDraft ?? card.description ?? ""}
+              onChange={(e) => setDescriptionDraft(e.target.value)}
+              onBlur={saveDescription}
               rows={4}
               placeholder="Add a description..."
               className={`${fieldClass} resize-none`}
@@ -351,22 +309,16 @@ export default function TaskDetailPanel({
               labels={availableLabels}
               selectedLabels={labels}
               onToggle={(label) => {
-                const next = labels.includes(label)
-                  ? labels.filter((l) => l !== label)
-                  : [...labels, label];
-                setLabels(next);
-                updateCard(card.id, {
-                  labels: next.length ? next : ["Frontend"],
+                save({
+                  labels: labels.includes(label)
+                    ? labels.filter((l) => l !== label)
+                    : [...labels, label],
                 });
               }}
               newLabelDraft={newLabelDraft}
               onNewLabelDraftChange={setNewLabelDraft}
               onAddCustomLabel={(name) => {
-                if (!labels.includes(name)) {
-                  const next = [...labels, name];
-                  setLabels(next);
-                  updateCard(card.id, { labels: next });
-                }
+                if (!labels.includes(name)) save({ labels: [...labels, name] });
                 setNewLabelDraft("");
               }}
             />

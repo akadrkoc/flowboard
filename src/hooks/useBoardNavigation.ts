@@ -13,7 +13,8 @@ export function useBoardNavigation() {
   const navigateToBoard = useCallback(
     async (targetBoardId: string) => {
       if (targetBoardId === boardId) return;
-      await switchBoard(targetBoardId);
+      // If this fails, the board's page tries again and explains the problem.
+      await switchBoard(targetBoardId).catch(() => {});
       router.push(`/board/${targetBoardId}`, { scroll: false });
     },
     [boardId, switchBoard, router]
@@ -36,7 +37,7 @@ export function useBoardNavigation() {
   const createAndNavigate = useCallback(
     async (name: string) => {
       const board = await createBoard(name);
-      await switchBoard(board.id);
+      await switchBoard(board.id).catch(() => {});
       router.push(`/board/${board.id}`, { scroll: false });
       return board;
     },

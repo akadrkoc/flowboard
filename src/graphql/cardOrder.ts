@@ -175,27 +175,47 @@ export async function softDeleteCards(
   return cards;
 }
 
-/** Brings a deleted card back at the end of its column. */
-export async function undeleteCard(
+/** Brings deleted cards back, each at the end of its column. */
+export async function undeleteCards(
   boardId: string,
-  cardId: string,
+  cardIds: string[],
   session: ClientSession
-): Promise<CardDoc> {
-  const card: CardDoc | null = await Card.findById(cardId).session(session);
-  if (!card) throw notFound("Card");
-  if (!card.deletedAt) throw badInput("Card is not deleted");
+): Promise<CardDoc[]> {
+  const found: CardDoc[] = await Card.find({
+    _id: { $in: cardIds },
+    boardId,
+  }).session(session);
+  const byId = new Map(found.map((card) => [card.id as string, card]));
+  const cards = cardIds.map((id) => {
+    const card = byId.get(id);
+    if (!card) throw notFound("Card");
+    if (!card.deletedAt) throw badInput("Card is not deleted");
+    return card;
+  });
 
   const columns = await boardColumns(boardId, session);
-  // The card's own column may have been deleted in the meantime.
-  const column =
-    columns.find((c) => c.id === card.columnId.toString()) ?? columns[0];
-  if (!column) throw notFound("Column");
-  await lockColumns([column.id], session);
+  if (columns.length === 0) throw notFound("Column");
+  const cardsByColumn = new Map<ColumnDoc, CardDoc[]>();
+  for (const card of cards) {
+    // The card's own column may have been deleted in the meantime.
+    const column =
+      columns.find((c) => c.id === card.columnId.toString()) ?? columns[0];
+    cardsByColumn.set(column, [...(cardsByColumn.get(column) ?? []), card]);
+  }
+  await lockColumns(
+    [...cardsByColumn.keys()].map((column) => column.id),
+    session
+  );
 
-  card.set("deletedAt", null);
-  putIntoColumn(card, column, columns);
-  await saveInOrder([...(await activeCards(column.id, session)), card], session);
-  return card;
+  for (const [column, restored] of cardsByColumn) {
+    const present = await activeCards(column.id, session);
+    for (const card of restored) {
+      card.set("deletedAt", null);
+      putIntoColumn(card, column, columns);
+    }
+    await saveInOrder([...present, ...restored], session);
+  }
+  return cards;
 }
 
 /** Deletes a column after moving its cards to the end of the first other one. */

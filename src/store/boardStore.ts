@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Card } from "@/types/board";
 import { graphqlFetch, hasPendingMutations } from "@/lib/graphqlFetch";
 import { getSocket } from "@/lib/socket";
+import type { StoreApi } from "zustand";
 import type { BoardState } from "./boardTypes";
 import {
   ADD_COLUMN_MUTATION,
@@ -27,7 +28,7 @@ import {
   MOVE_CARDS_MUTATION,
   REMOVE_MEMBER_MUTATION,
   RENAME_COLUMN_MUTATION,
-  RESTORE_CARD_MUTATION,
+  RESTORE_CARDS_MUTATION,
   TOGGLE_SUBTASK_MUTATION,
   UPDATE_CARD_MUTATION,
 } from "./queries";
@@ -63,6 +64,24 @@ async function sendBulk(
   }
 }
 
+/**
+ * For changes that are shown before the server confirms them. After a rejection
+ * the board is loaded again. Putting back the old state instead would discard
+ * live events that arrived in the meantime.
+ */
+function undoRejectedChange(
+  get: StoreApi<BoardState>["getState"],
+  err: unknown,
+  message: string
+): void {
+  console.error(`${message}:`, err);
+  get().pushError(errMessage(err, message));
+  get().refreshBoard();
+}
+
+/** Counts board loads, so that the answer to an outdated one can be ignored. */
+let latestLoad = 0;
+
 /** Everything that belongs to one board and must not carry over to the next. */
 const EMPTY_BOARD = {
   boardOwnerId: null,
@@ -73,7 +92,7 @@ const EMPTY_BOARD = {
   commentsByCard: {},
   activityFeedByCard: {},
   subtasksByCard: {},
-  lastDeletedCard: null,
+  lastDeletedCards: [],
   searchQuery: "",
   filterPriority: null,
   filterLabel: null,
@@ -94,7 +113,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   filterPriority: null,
   filterLabel: null,
   filterAssignee: null,
-  lastDeletedCard: null,
+  lastDeletedCards: [],
   commentsByCard: {},
   activityFeedByCard: {},
   subtasksByCard: {},
@@ -139,15 +158,14 @@ export const useBoardStore = create<BoardState>((set, get) => ({
         ...col,
         cards: col.cards.filter((card) => !ids.includes(card.id)),
       })),
-      lastDeletedCard: deleted[deleted.length - 1] ?? null,
+      lastDeletedCards: deleted,
       selectedCardIds: {},
       selectMode: false,
     }));
 
     sendBulk(DELETE_CARDS_MUTATION, ids).catch((err: unknown) => {
-      console.error("Failed to delete cards:", err);
-      get().pushError(errMessage(err, "Failed to delete cards"));
-      get().refreshBoard();
+      set({ lastDeletedCards: [] });
+      undoRejectedChange(get, err, "Failed to delete cards");
     });
   },
 
@@ -167,9 +185,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     set({ selectedCardIds: {}, selectMode: false });
 
     sendBulk(MOVE_CARDS_MUTATION, ids, { toColumnId }).catch((err: unknown) => {
-      console.error("Failed to move cards:", err);
-      get().pushError(errMessage(err, "Failed to move cards"));
-      get().refreshBoard();
+      undoRejectedChange(get, err, "Failed to move cards");
     });
   },
 
@@ -196,22 +212,19 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     set((state) => ({ errors: state.errors.filter((e) => e.id !== id) })),
 
   loadBoard: async (boardId: string) => {
+    const load = ++latestLoad;
     set({ loading: true });
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const data: any = await graphqlFetch(GET_BOARD_QUERY, { id: boardId });
-      if (data.board) {
-        set({
-          boardId,
-          boardOwnerId: data.board.ownerId ?? null,
-          columns: mapApiColumns(data.board.columns),
-        });
-      }
-    } catch (error) {
-      console.error("Failed to load board:", error);
-      get().pushError(errMessage(error, "Failed to load board"));
+      if (load !== latestLoad) return;
+      set({
+        boardId,
+        boardOwnerId: data.board.ownerId ?? null,
+        columns: mapApiColumns(data.board.columns),
+      });
     } finally {
-      set({ loading: false });
+      if (load === latestLoad) set({ loading: false });
     }
   },
 
@@ -279,6 +292,19 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     });
   },
 
+  returnCardLocal: (card, index) => {
+    get().moveCardLocal(card.id, card.columnId, index);
+    // Passing through another column may have changed the completion date.
+    set((state) => ({
+      columns: state.columns.map((col) => ({
+        ...col,
+        cards: col.cards.map((c) =>
+          c.id === card.id ? { ...c, completedAt: card.completedAt } : c
+        ),
+      })),
+    }));
+  },
+
   moveCard: (cardId, toColumnId, newIndex) => {
     get().moveCardLocal(cardId, toColumnId, newIndex);
 
@@ -286,8 +312,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     if (boardId) {
       graphqlFetch(MOVE_CARD_MUTATION, { cardId, toColumnId, newIndex }).catch(
         (err: unknown) => {
-          console.error("Failed to sync moveCard:", err);
-          get().pushError(errMessage(err, "Failed to move card"));
+          undoRejectedChange(get, err, "Failed to move card");
         }
       );
     }
@@ -379,8 +404,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
 
     const mutation = graphqlFetch(UPDATE_CARD_MUTATION, { cardId, input }).catch(
       (err: unknown) => {
-        console.error("Failed to update card:", err);
-        get().pushError(errMessage(err, "Failed to update card"));
+        undoRejectedChange(get, err, "Failed to update card");
         throw err;
       }
     );
@@ -404,47 +428,52 @@ export const useBoardStore = create<BoardState>((set, get) => ({
         ...col,
         cards: col.cards.filter((c) => c.id !== cardId),
       })),
-      lastDeletedCard: deletedCard || null,
+      lastDeletedCards: deletedCard ? [deletedCard] : [],
     }));
 
     if (!cardId.startsWith("temp-")) {
       graphqlFetch(DELETE_CARD_MUTATION, { cardId }).catch((err: unknown) => {
-        console.error("Failed to delete card:", err);
-        get().pushError(errMessage(err, "Failed to delete card"));
+        set({ lastDeletedCards: [] });
+        undoRejectedChange(get, err, "Failed to delete card");
       });
     }
   },
 
   restoreCard: () => {
-    const { lastDeletedCard } = get();
-    if (!lastDeletedCard) return;
+    const { lastDeletedCards: cards, columns } = get();
+    if (cards.length === 0) return;
 
-    set((state) => ({
-      columns: state.columns.map((col) => {
-        if (col.id !== lastDeletedCard.columnId) return col;
-        const restored = { ...lastDeletedCard, order: col.cards.length };
-        return { ...col, cards: [...col.cards, restored] };
+    set({
+      columns: columns.map((col) => {
+        const restored = cards.filter((card) => card.columnId === col.id);
+        return {
+          ...col,
+          cards: [...col.cards, ...restored].map((card, order) => ({
+            ...card,
+            order,
+          })),
+        };
       }),
-      lastDeletedCard: null,
-    }));
+      lastDeletedCards: [],
+    });
+    // Cards of a column that is gone come back in another one.
+    const isMissingColumn = cards.some(
+      (card) => !columns.some((col) => col.id === card.columnId)
+    );
 
-    if (lastDeletedCard.id.startsWith("temp-")) return;
-
-    graphqlFetch(RESTORE_CARD_MUTATION, { cardId: lastDeletedCard.id })
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .then((data: any) => {
-        // The column was deleted meanwhile, so the card is now in another one.
-        if (data.restoreCard.columnId !== lastDeletedCard.columnId) {
-          get().refreshBoard();
-        }
+    sendBulk(
+      RESTORE_CARDS_MUTATION,
+      cards.map((card) => card.id)
+    )
+      .then(() => {
+        if (isMissingColumn) get().refreshBoard();
       })
       .catch((err: unknown) => {
-        console.error("Failed to restore card:", err);
-        get().pushError(errMessage(err, "Failed to restore card"));
+        undoRejectedChange(get, err, "Failed to restore cards");
       });
   },
 
-  dismissUndo: () => set({ lastDeletedCard: null }),
+  dismissUndo: () => set({ lastDeletedCards: [] }),
 
   loadComments: async (cardId) => {
     try {
@@ -619,18 +648,19 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     }
   },
 
-  removeMember: (userId) => {
+  removeMember: async (userId) => {
     const { boardId } = get();
-    if (!boardId) return;
+    if (!boardId) return false;
     set((state) => ({
       members: state.members.filter((m) => m.id !== userId),
     }));
-    graphqlFetch(REMOVE_MEMBER_MUTATION, { boardId, userId }).catch(
-      (err: unknown) => {
-        console.error("Failed to remove member:", err);
-        get().pushError(errMessage(err, "Failed to remove member"));
-      }
-    );
+    try {
+      await graphqlFetch(REMOVE_MEMBER_MUTATION, { boardId, userId });
+      return true;
+    } catch (err) {
+      undoRejectedChange(get, err, "Failed to remove member");
+      return false;
+    }
   },
 
   addColumn: (name) => {
@@ -668,8 +698,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
 
     graphqlFetch(RENAME_COLUMN_MUTATION, { columnId, name }).catch(
       (err: unknown) => {
-        console.error("Failed to rename column:", err);
-        get().pushError(errMessage(err, "Failed to rename column"));
+        undoRejectedChange(get, err, "Failed to rename column");
       }
     );
   },
@@ -742,8 +771,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
 
     graphqlFetch(DELETE_COLUMN_MUTATION, { columnId }).catch(
       (err: unknown) => {
-        console.error("Failed to delete column:", err);
-        get().pushError(errMessage(err, "Failed to delete column"));
+        undoRejectedChange(get, err, "Failed to delete column");
       }
     );
   },
@@ -778,7 +806,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     } catch (err) {
       console.error("Failed to load boards:", err);
       get().pushError(errMessage(err, "Failed to load boards"));
-      return [];
+      throw err;
     }
   },
 
@@ -809,12 +837,14 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       // Socket not initialized yet.
     }
 
-    set({ ...EMPTY_BOARD, loading: true });
+    set({ ...EMPTY_BOARD, boardId: null, loading: true });
 
     await get().loadBoard(newBoardId);
+    // Another board was opened before this one had loaded.
+    if (get().boardId !== newBoardId) return;
 
     // Does nothing while still connecting; the "connect" listener joins then.
-    if (get().boardId === newBoardId) joinCurrentBoard(getSocket(), get);
+    joinCurrentBoard(getSocket(), get);
 
     get().loadMembers();
     get().loadSprints();

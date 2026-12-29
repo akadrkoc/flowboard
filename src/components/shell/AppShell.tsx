@@ -23,7 +23,10 @@ export default function AppShell({ boardId, taskId, children }: AppShellProps) {
         {children}
       </div>
 
-      {taskId && <TaskDetailPanel taskId={taskId} boardId={boardId} />}
+      {/* The key gives every task its own drafts. */}
+      {taskId && (
+        <TaskDetailPanel key={taskId} taskId={taskId} boardId={boardId} />
+      )}
 
       <UndoToast />
       <ErrorToast />
